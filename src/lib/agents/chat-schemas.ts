@@ -1,5 +1,6 @@
 /** Structured outputs for the chatbot and the overseer. Nothing here is trusted until code checks it. */
 import * as z from "zod";
+import { redact } from "../privacy";
 
 export const CATEGORY_KEYS = [
   "income",
@@ -122,5 +123,5 @@ export const StoredBrief = z.object({
 });
 
 export const MessagesSchema = z
-  .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) }))
+  .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000).transform((t) => redact(t).text) }))
   .max(60);

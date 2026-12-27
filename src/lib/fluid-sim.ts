@@ -58,6 +58,9 @@ function nominalDepth(top: number) {
 }
 const DEFAULT_LEVEL = 0.56; // initial fluid depth (40 on the 0-100 axis)
 
+/** The most a ball's spacing may change in one frame, either way (see setPacking). */
+const MAX_RESIZE = 1.03;
+
 export class FluidSim {
   /** Active particles: scales with the volume under the surface graph (see setSurface). */
   count = 0;
@@ -589,9 +592,13 @@ export class FluidSim {
    * fluid tighter. Lowering the rest spacing leaves the fluid under-dense, so
    * gravity draws it inward until it reaches the new density — the ball
    * condenses rather than snapping to a smaller size.
+   *
+   * The change is limited to 3% a frame. Told to be several times bigger or smaller all at
+   * once, the particles ended up inside each other, collapsed to a single point, and the
+   * planet vanished for good (seen after undoing a crash that emptied it).
    */
   setPacking(k: number) {
-    const target = this.tankSpacing * k;
+    const target = Math.min(Math.max(this.tankSpacing * k, this.spacing / MAX_RESIZE), this.spacing * MAX_RESIZE);
     if (Math.abs(target - this.spacing) > 1e-6) this.configure(target);
   }
 

@@ -47,9 +47,11 @@ import { runCrash, type Crash } from "@/lib/finance/crash";
 import { amountsAt, type TrackRecord } from "@/lib/finance/track-record";
 import CategoryPanel from "./CategoryPanel";
 import CrashPanel from "./CrashPanel";
+import LongRunPanel from "./LongRunPanel";
 import FlatPlanets, { hasWebGL } from "./FlatPlanets";
-import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor } from "./SpaceOverlays";
+import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
 import TrackRecordPanel from "./TrackRecordPanel";
+import VaultPanel from "./VaultPanel";
 import ChatPanel, { ChatButton } from "./ChatPanel";
 import { AgentStatus, ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
 import { runLength, type Scenario } from "@/lib/finance/scenario";
@@ -1417,9 +1419,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const DEFAULT_SCRUB_MONTHS = 24; // the scrubber's default range; scenarios extend it to their run
   const savedScrub = useRef(0); // scrub position to restore when leaving a scenario
 
-  // the galaxy's two tools share the right-hand side with the category panel
+  // the galaxy's tools share the right-hand side with the category panel
   const [tool, setTool] = useState<Tool | null>(null);
   const rewind = useMemo(() => new Scrub(), []); // months into the hidden stretch, 0-6
+  // this month's amounts, for the data vault to lock up
+  const totals = useMemo(
+    () => Object.fromEntries((realData?.categories ?? []).map((c) => [c.label, c.history[c.history.length - 1]])),
+    [realData],
+  );
   const track = tool === "track" ? realData?.track ?? null : null;
   const playback = useMemo(() => new Playback(), []);
   /** Stop a meteor in flight, or the slider playing after one. */
@@ -1455,7 +1462,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     // the first hypothetical remembers where the user was; a second one keeps that spot
     if (!scenario && !crash) savedScrub.current = scrub.get();
     setCrash(null);
-    setTool((t) => (t === "track" ? null : t));
+    setTool((t) => (t === "crash" ? t : null));
     setScenario(s);
     scrub.set(runLength(realData, s)); // jump to the end of the run so the effect is visible at once
     sfxWarp();
@@ -1470,10 +1477,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   const openTool = (t: Tool) => {
     if (tool === t) return setTool(null);
-    if (t === "track") {
-      exitScenario();
-      rewind.set(0);
-    }
+    if (t !== "crash") exitScenario();
+    if (t === "track") rewind.set(0);
     setPanelOpen(false);
     setTool(t);
   };
@@ -1705,12 +1710,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             track={track}
             rewind={rewind}
           />
+          <PlanetCores fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
           {!track && !overlay && realData && (
             <FocusRing fluids={fluids} projection={realData} scrub={scrub} conductor={conductor} />
           )}
           {(incoming || crash) && <Meteor key={incoming ? "in" : "hit"} landed={!incoming} fluids={fluids} target="checking" conductor={conductor} />}
           <LabelTracker fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
+          <PanelShift open={!inGraph && (tool !== null || panelOpen)} />
           <Tank conductor={conductor} scene={scene} />
           <SolarSystem conductor={conductor} count={fluids.length} />
           <OverlapUpdater fluids={fluids} overlap={overlap} />
@@ -1843,14 +1850,29 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         />
       )}
       {realData && (
-        <div className="pointer-events-none absolute bottom-[6.9rem] left-1/2 flex w-[min(40rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5">
+        <div
+          className={
+            "pointer-events-none absolute bottom-[6.9rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
+            "transition-[left] duration-500 motion-reduce:transition-none " +
+            // moves over with the planets (see PanelShift), so the sidebar never covers the sentence
+            (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
+          }
+        >
           <InsightLine projection={realData} scrub={scrub} show={!inGraph && !track && !overlay && !incoming} />
           <ToolButtons tool={tool} show={!inGraph} hasTrack={!!realData.track} onOpen={openTool} />
         </div>
       )}
       {realData?.track && (
-        <TrackRecordPanel open={!inGraph && tool === "track"} track={realData.track} rewind={rewind} onClose={() => setTool(null)} />
+        <TrackRecordPanel open={!inGraph && tool === "track"} track={realData.track} person={persona} rewind={rewind} onClose={() => setTool(null)} />
       )}
+      {realData && (
+        <LongRunPanel
+          open={!inGraph && tool === "long"}
+          cardBalance={realData.categories.find((c) => c.key === "card")?.history.at(-1) ?? 0}
+          onClose={() => setTool(null)}
+        />
+      )}
+      <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
       {realData && scene && (
         <CrashPanel
           open={!inGraph && tool === "crash"}

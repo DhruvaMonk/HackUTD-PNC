@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { FOCUS, GLASS, PRESS, materialize } from "./ui";
 
-/** The glass sidebar shared by the track record and the crash test. */
+/** The glass sidebar shared by the galaxy's tools. */
 export function SidePanel({
   open,
   title,
@@ -28,7 +28,7 @@ export function SidePanel({
       inert={!open}
       aria-label={title}
       className={
-        "absolute right-5 top-[4.9rem] max-h-[calc(100vh-9.5rem)] w-[min(24rem,calc(100vw-2.5rem))] origin-top-right " +
+        "absolute right-5 top-[4.9rem] max-h-[calc(100vh-12.5rem)] w-[min(24rem,calc(100vw-2.5rem))] origin-top-right " +
         "select-none overflow-y-auto rounded-[1.75rem] p-5 text-white tabular-nums lining-nums " +
         "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " +
         GLASS +

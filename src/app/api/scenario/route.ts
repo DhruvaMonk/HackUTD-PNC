@@ -1,6 +1,7 @@
 import { askPluto } from "@/lib/agents/scenario-intent";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
 import { screen } from "@/lib/nemotron/guard";
+import { redact } from "@/lib/privacy";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 
@@ -22,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
   let message = "";
   try {
     const body = await request.json();
-    message = String(body?.message ?? "").slice(0, 500).trim();
+    message = redact(String(body?.message ?? "").trim()).text.slice(0, 500);
   } catch {
     // fall through to the empty-message reply
   }

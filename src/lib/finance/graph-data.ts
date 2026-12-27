@@ -22,13 +22,20 @@ import {
 } from "./scene-bridge";
 
 /**
- * Planet radii, in world units. The biggest body in the forecast is `PLANET_MAX`;
+ * Planet radii, in world units. The biggest body in the next two years is `PLANET_MAX`;
  * every other planet's VOLUME is in proportion to its dollars, i.e. radius goes
  * as the cube root. `PLANET_MIN` keeps a tiny category (a $90 subscription)
  * visible as a speck rather than vanishing.
  */
-export const PLANET_MAX = 0.6;
-export const PLANET_MIN = 0.14;
+export const PLANET_MAX = 0.78;
+export const PLANET_MIN = 0.18;
+/** A "what if" or a crash may push a planet past the biggest normal one, up to this. */
+const PLANET_CAP = 1.05;
+/**
+ * Sizes are set by the months people look at. Scaling to the end of the ten-year forecast
+ * made every planet tiny for the first two years, which is all the slider shows.
+ */
+const SIZE_MONTHS = 24;
 
 /** Months of history drawn to the left of "today". */
 export const HISTORY_WINDOW = 24;
@@ -97,7 +104,7 @@ function sceneScale(scaleRef: Projection, hist: number, today: number) {
     const hi = [...h, ...c.forecast.map((f) => f.hi)];
     for (const v of hi) largest = Math.max(largest, v);
     const mid = [...h, ...c.forecast.map((f) => f.value)];
-    for (const v of mid.slice(today)) biggest = Math.max(biggest, v);
+    for (const v of mid.slice(today, today + SIZE_MONTHS + 1)) biggest = Math.max(biggest, v);
   }
   return { largest: largest || 1, biggest: biggest || 1 };
 }
@@ -131,7 +138,7 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
   const placed = layout(latest);
 
   const radiusFor = (amount: number) =>
-    Math.min(Math.max(PLANET_MAX * Math.cbrt(Math.max(amount, 0) / biggest), PLANET_MIN), PLANET_MAX);
+    Math.min(Math.max(PLANET_MAX * Math.cbrt(Math.max(amount, 0) / biggest), PLANET_MIN), PLANET_CAP);
 
   const graphs: FinanceGraph[] = [];
   for (const sc of [...placed].sort((a, b) => a.orbit - b.orbit)) {

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Things drawn over the planets in the Galaxy view: names, the ring of what Orbit
+ * Things drawn over the planets in the Galaxy view: cores, names, the ring of what Orbit
  * guessed (track record), the ring that points at what to watch, and the meteor.
  */
 
@@ -21,8 +21,46 @@ import { VERDICT_COLOR } from "./TrackRecordPanel";
 /** How long a meteor flies before it hits. The scene waits this long to apply the crash. */
 export const METEOR_MS = 1300;
 
+/** Pixels from the top of one name tag to the bottom of it. */
+const TAG_HEIGHT = 38;
+
 /** Overlays only belong to the settled Galaxy view. */
 const arrived = (c: ViewTransition) => clamp01((c.p - 0.85) / 0.15);
+
+/** A lit core and a faint glow inside each cloud of dots, so planets read as bodies from far away. */
+export function PlanetCores({ fluids, conductor }: { fluids: FluidEntry[]; conductor: ViewTransition }) {
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(() => {
+    const a = arrived(conductor);
+    fluids.forEach((f, i) => {
+      const g = refs.current[i];
+      if (!g) return;
+      g.visible = !!f.data && a > 0.01;
+      if (!g.visible) return;
+      g.position.set(f.sim.orbitX, f.sim.orbitY, f.sim.orbitZ);
+      g.scale.setScalar(f.sim.ballRadius);
+      const [core, glow] = g.children as THREE.Mesh[];
+      (core.material as THREE.MeshLambertMaterial).opacity = a * 0.62;
+      (glow.material as THREE.MeshBasicMaterial).opacity = a * 0.13;
+    });
+  });
+  return (
+    <>
+      {fluids.map((f, i) => (
+        <group key={f.id} ref={(el) => void (refs.current[i] = el)} visible={false}>
+          <mesh>
+            <sphereGeometry args={[0.97, 40, 28]} />
+            <meshLambertMaterial color={f.color} emissive={f.color} emissiveIntensity={0.22} transparent depthWrite={false} fog={false} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[1.32, 32, 20]} />
+            <meshBasicMaterial color={f.color} transparent side={THREE.BackSide} blending={THREE.AdditiveBlending} depthWrite={false} fog={false} />
+          </mesh>
+        </group>
+      ))}
+    </>
+  );
+}
 
 /** One ring per planet, laid flat because the Galaxy view looks straight down. */
 export function GuessRings({
@@ -47,10 +85,14 @@ export function GuessRings({
       g.visible = !!row && a > 0.01;
       if (!row || !f.data) return;
       g.position.set(f.sim.orbitX, f.sim.orbitY, f.sim.orbitZ);
-      g.scale.setScalar(f.data.radiusFor(amountsAt(row, rewind.k).guess));
+      // The gap is drawn straight from the dollars: a guess 10% too high is a ring 10% too wide.
+      // Sizing the ring by volume, like the planets, would hide all but the biggest misses.
+      const { guess, actual } = amountsAt(row, rewind.k);
+      const off = actual > 0 ? Math.min(Math.max(guess / actual, 0.4), 2) : 1;
+      g.scale.setScalar(f.data.radiusFor(actual) * off);
       g.children.forEach((c) => {
         const m = (c as THREE.Mesh).material as THREE.MeshBasicMaterial;
-        m.opacity = a * (c.name === "ring" ? 0.95 : 0.13);
+        m.opacity = a;
       });
     });
   });
@@ -61,13 +103,9 @@ export function GuessRings({
         const color = row ? VERDICT_COLOR[row.verdict] : "#fff";
         return (
           <group key={f.id} ref={(el) => void (refs.current[i] = el)} visible={false}>
-            <mesh name="ring" rotation-x={-Math.PI / 2}>
-              <ringGeometry args={[0.98, 1.07, 72]} />
+            <mesh rotation-x={-Math.PI / 2} renderOrder={5}>
+              <ringGeometry args={[0.95, 1.05, 72]} />
               <meshBasicMaterial color={color} transparent side={THREE.DoubleSide} depthTest={false} depthWrite={false} fog={false} />
-            </mesh>
-            <mesh name="ball">
-              <icosahedronGeometry args={[1, 2]} />
-              <meshBasicMaterial color={color} wireframe transparent depthWrite={false} fog={false} />
             </mesh>
           </group>
         );
@@ -107,7 +145,7 @@ export function FocusRing({
     mat.current.opacity = a * (0.45 + 0.5 * (1 - beat));
   });
   return (
-    <mesh ref={ref} rotation-x={-Math.PI / 2} visible={false}>
+    <mesh ref={ref} rotation-x={-Math.PI / 2} renderOrder={5} visible={false}>
       <ringGeometry args={[0.94, 1, 72]} />
       <meshBasicMaterial ref={mat} color="#ffffff" transparent side={THREE.DoubleSide} depthTest={false} depthWrite={false} fog={false} />
     </mesh>
@@ -170,6 +208,21 @@ export function Meteor({
   );
 }
 
+/** Slides the whole view left while a panel covers the right side, so no planet hides behind it. */
+export function PanelShift({ open }: { open: boolean }) {
+  const dx = useRef(0);
+  useFrame(({ camera, size }, delta) => {
+    const want = open && size.width > 900 ? 205 : 0;
+    dx.current += (want - dx.current) * (1 - Math.exp(-Math.min(delta, 0.05) / 0.16));
+    if (Math.abs(want - dx.current) < 0.3) dx.current = want;
+    const cam = camera as THREE.PerspectiveCamera;
+    if (dx.current === 0) {
+      if (cam.view?.enabled) cam.clearViewOffset();
+    } else cam.setViewOffset(size.width, size.height, dx.current, 0, size.width, size.height);
+  });
+  return null;
+}
+
 /** Moves the HTML name tags to where their planets are. The tags themselves are plain DOM. */
 export function LabelTracker({
   fluids,
@@ -189,6 +242,7 @@ export function LabelTracker({
   const v = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
     const a = arrived(conductor);
+    const placed: { el: HTMLElement; x: number; y: number }[] = [];
     fluids.forEach((f, i) => {
       const el = tags.current[i];
       if (!el) return;
@@ -199,11 +253,21 @@ export function LabelTracker({
       const y = (-v.y * 0.5 + 0.5) * size.height;
       // sit just under the planet, whatever the zoom
       const r = (f.sim.ballRadius * size.height) / (2 * Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.position.length());
-      el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${(y + r + 4).toFixed(1)}px)`;
-      const amount = el.lastElementChild;
+      placed.push({ el, x, y: y + r + 4 });
+      const amount = el.lastElementChild as HTMLElement | null;
       const row = track?.rows.find((r) => r.key === f.data!.key);
-      const text = compactUSD(row ? amountsAt(row, rewind.k).actual : f.data.shownAt(scrub.k));
+      // in the track record, say the guess out loud too: small gaps are hard to see
+      const now = row && amountsAt(row, rewind.k);
+      const text = now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : compactUSD(f.data.shownAt(scrub.k));
       if (amount && amount.textContent !== text) amount.textContent = text;
+      if (amount) amount.style.color = row ? VERDICT_COLOR[row.verdict] : "";
+    });
+    // when two planets pass each other, the lower name slides down instead of printing over the other
+    placed.sort((p, q) => p.y - q.y);
+    placed.forEach((t, i) => {
+      for (const o of placed.slice(0, i))
+        if (Math.abs(o.x - t.x) < (track ? 135 : 84) && t.y - o.y < TAG_HEIGHT) t.y = o.y + TAG_HEIGHT;
+      t.el.style.transform = `translate(-50%, 0) translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px)`;
     });
   });
   return null;

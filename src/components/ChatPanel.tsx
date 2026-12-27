@@ -317,7 +317,7 @@ export default function ChatPanel({
         </button>
       </form>
       <p className="px-5 pb-3 text-center text-[0.8rem] leading-snug text-white/60">
-        Messages go to NVIDIA’s models, so skip names and account numbers. Pluto is an AI, not a financial advisor.
+        Messages go to NVIDIA’s models. Orbit takes out account numbers, emails and phone numbers first, but it can’t spot names, so skip those. Pluto is an AI, not a financial advisor.
       </p>
     </section>
   );
