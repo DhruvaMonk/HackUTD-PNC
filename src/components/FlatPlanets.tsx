@@ -1,0 +1,74 @@
+"use client";
+
+import { useEffect, useSyncExternalStore } from "react";
+import type { FluidEntry } from "@/lib/fluid-config";
+import { PLANET_MAX } from "@/lib/finance/graph-data";
+import { formatUSD } from "@/lib/finance/scene-bridge";
+import type { Scrub } from "@/lib/finance/scrub";
+import { amountsAt, type TrackRecord } from "@/lib/finance/track-record";
+import { VERDICT_COLOR } from "./TrackRecordPanel";
+
+/** Whether this browser can draw the 3D scene at all. */
+export function hasWebGL(): boolean {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The same planets, flat. Many school and library computers have 3D turned off, and the
+ * numbers matter more than the view, so the app still works there.
+ */
+export default function FlatPlanets({
+  fluids,
+  scrub,
+  rewind,
+  track,
+  onReady,
+}: {
+  fluids: FluidEntry[];
+  scrub: Scrub;
+  rewind: Scrub;
+  /** Set while the track record is open: planets show what happened, rings what was guessed. */
+  track: TrackRecord | null;
+  onReady?: () => void;
+}) {
+  const k = useSyncExternalStore(scrub.subscribe, scrub.get, scrub.get);
+  const m = useSyncExternalStore(rewind.subscribe, rewind.get, rewind.get);
+  useEffect(() => onReady?.(), [onReady]);
+  const SIZE = 150; // px across for the biggest planet
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 px-6 pb-40 pt-24 text-white">
+      <ul className="flex max-w-3xl flex-wrap items-center justify-center gap-x-8 gap-y-5">
+        {fluids.map((f) => {
+          if (!f.data) return null;
+          const row = track?.rows.find((r) => r.key === f.data!.key);
+          const past = row && amountsAt(row, m);
+          const amount = past ? past.actual : f.data.shownAt(k);
+          const px = (r: number) => (r / PLANET_MAX) * SIZE;
+          const d = px(f.data.radiusFor(amount));
+          const g = past && row ? px(f.data.radiusFor(past.guess)) : 0;
+          return (
+            <li key={f.id} className="flex w-36 flex-col items-center gap-1.5 text-center">
+              <span className="relative flex items-center justify-center" style={{ height: SIZE * 0.92, width: SIZE }}>
+                <span className="rounded-full" style={{ width: d, height: d, background: `radial-gradient(circle at 35% 30%, #fff8, ${f.color} 45%)` }} />
+                {past && row && (
+                  <span className="absolute rounded-full border-2" style={{ width: g, height: g, borderColor: VERDICT_COLOR[row.verdict] }} />
+                )}
+              </span>
+              <span className="text-[1.05rem] leading-tight">
+                {f.data.label}
+                <span className="block tabular-nums text-white/65">{formatUSD(amount)}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="max-w-md text-center text-[0.9rem] text-white/60">
+        This browser can’t show 3D, so here are the planets flat. Every number works the same.
+      </p>
+    </div>
+  );
+}

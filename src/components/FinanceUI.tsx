@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { FinanceScene, ForecastMode } from "@/lib/finance/graph-data";
 import { formatUSD } from "@/lib/finance/scene-bridge";
 import type { Scrub } from "@/lib/finance/scrub";
 import type { CategoryKey } from "@/lib/finance/synth";
+import { keyInsight } from "@/lib/finance/insight";
+import type { Projection } from "@/lib/finance/projection";
 import type { ProjectionState } from "./useProjection";
 import { FOCUS, GLASS, PRESS, materialize } from "./ui";
 
@@ -130,6 +132,68 @@ export function Scrubber({
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The one thing to notice from here, in one sentence. Follows the time slider. */
+export function InsightLine({ projection, scrub, show }: { projection: Projection; scrub: Scrub; show: boolean }) {
+  const month = () => Math.round(scrub.k);
+  const k = useSyncExternalStore(scrub.subscribe, month, month);
+  const insight = useMemo(() => keyInsight(projection, k), [projection, k]);
+  return (
+    <p
+      role="status"
+      className={
+        "max-w-full rounded-full px-5 py-1.5 text-center text-[1.12rem] leading-snug text-white tabular-nums lining-nums " +
+        GLASS +
+        " " +
+        materialize(show && !!insight)
+      }
+    >
+      {insight?.text}
+    </p>
+  );
+}
+
+export type Tool = "track" | "crash";
+
+/** Opens the galaxy's two tools: how Orbit did before, and how you'd hold up. */
+export function ToolButtons({
+  tool,
+  show,
+  hasTrack,
+  onOpen,
+}: {
+  tool: Tool | null;
+  show: boolean;
+  hasTrack: boolean;
+  onOpen: (t: Tool) => void;
+}) {
+  const items: { id: Tool; label: string }[] = [
+    ...(hasTrack ? [{ id: "track" as const, label: "Track record" }] : []),
+    { id: "crash", label: "Crash test" },
+  ];
+  return (
+    <div inert={!show} className={"flex gap-2 " + materialize(show)}>
+      {items.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => onOpen(t.id)}
+          aria-pressed={tool === t.id}
+          className={
+            "pointer-events-auto rounded-full px-4 py-1.5 text-[1rem] text-white hover:bg-white/15 " +
+            GLASS +
+            " " +
+            (tool === t.id ? "ring-1 ring-sky-300/70 " : "") +
+            PRESS +
+            " " +
+            FOCUS
+          }
+        >
+          {t.label}
+        </button>
+      ))}
     </div>
   );
 }

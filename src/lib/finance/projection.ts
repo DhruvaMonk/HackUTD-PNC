@@ -15,6 +15,7 @@ import type { CallRecord } from "../nemotron/client";
 import { combineDeltas, isFlow } from "./adjust";
 import { evidence, fit, project, type FitSpec } from "./forecast";
 import type { CategoryKey, CategorySpec, Persona } from "./synth";
+import type { TrackRecord } from "./track-record";
 
 export type ChoiceSource = "nemotron" | "heuristic";
 
@@ -82,6 +83,8 @@ export type Projection = {
    * numbers themselves are always computed live from the current history and plans.
    */
   stale: boolean;
+  /** How the last forecast did against months it never saw; null when there isn't enough history. */
+  track: TrackRecord | null;
 };
 
 /** A model's pick for one category, however it was made. */
@@ -230,7 +233,7 @@ export function buildProjection(
   persona: Persona,
   horizon: number,
   choices: Partial<Record<CategoryKey, Choice>>,
-  meta: { version: string; generatedAt: string; note?: string; stale?: boolean },
+  meta: { version: string; generatedAt: string; note?: string; stale?: boolean; track?: TrackRecord | null },
   adjustments: ForecastAdjustment[] = [],
 ): Projection {
   const incomeNow = persona.series.income?.[persona.series.income.length - 1] ?? 0;
@@ -309,5 +312,6 @@ export function buildProjection(
     baselineSummary,
     agent: { live, note: meta.note },
     stale: meta.stale ?? false,
+    track: meta.track ?? null,
   };
 }

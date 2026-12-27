@@ -43,10 +43,14 @@ export type FinanceGraph = SceneCategory & {
   meanHeight: number;
   /** Dollars at `k` months from today (fractional k is interpolated). */
   amountAt: (k: number) => number;
+  /** The amount the planet is currently drawn at: follows the Raw/Interpreted switch. */
+  shownAt: (k: number) => number;
   /** The ~80% range at `k` months from today. */
   rangeAt: (k: number) => { lo: number; hi: number };
   /** The radius this planet should have at `k` months from today (see PLANET_MAX). */
   radiusAt: (k: number) => number;
+  /** The radius a planet worth `amount` dollars would have, on the same scale. */
+  radiusFor: (amount: number) => number;
 };
 
 export type FinanceScene = {
@@ -126,6 +130,9 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
   for (const c of p.categories) latest[c.key] = c.history[c.history.length - 1];
   const placed = layout(latest);
 
+  const radiusFor = (amount: number) =>
+    Math.min(Math.max(PLANET_MAX * Math.cbrt(Math.max(amount, 0) / biggest), PLANET_MIN), PLANET_MAX);
+
   const graphs: FinanceGraph[] = [];
   for (const sc of [...placed].sort((a, b) => a.orbit - b.orbit)) {
     const cat = p.categories.find((c) => c.key === sc.key)!;
@@ -160,11 +167,9 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
       meanHeight,
       amountAt: (k) => sample(midNow, k),
       rangeAt: (k) => ({ lo: sample(loNow, k), hi: sample(hiNow, k) }),
-      radiusAt: (k) => {
-        const pick = mode === "raw" ? baseNow : midNow;
-        const r = PLANET_MAX * Math.cbrt(Math.max(sample(pick, k), 0) / biggest);
-        return Math.min(Math.max(r, PLANET_MIN), PLANET_MAX);
-      },
+      shownAt: (k) => sample(mode === "raw" ? baseNow : midNow, k),
+      radiusAt: (k) => radiusFor(sample(mode === "raw" ? baseNow : midNow, k)),
+      radiusFor,
     });
   }
 
