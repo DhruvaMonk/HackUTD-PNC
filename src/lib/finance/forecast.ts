@@ -36,18 +36,22 @@ function fitNaive(y: number[]): Fit {
   };
 }
 
-/** Geometric drift: average month-over-month ratio, compounded forward. */
+/**
+ * Compounding growth: a straight line through the logs, so every month counts and one odd
+ * month can't steer it. The first version averaged month-over-month ratios and carried on from
+ * the last value. On noisy balances that average runs high (down 20% then up 20% averages to
+ * "flat" but isn't), and it made the forecasts worse than no forecast (scripts/method-check.ts).
+ */
 function fitDrift(y: number[]): Fit {
-  const ratios: number[] = [];
-  for (let i = 1; i < y.length; i++) if (y[i - 1] > 0) ratios.push(y[i] / y[i - 1]);
-  const g = ratios.length ? mean(ratios) : 1;
-  const last = y[y.length - 1];
-  const resid = y.slice(1).map((v, i) => v - y[i] * g);
+  if (y.length < 3 || y.some((v) => v <= 0)) return { ...fitLinear(y), spec: { kind: "drift" } };
+  const n = y.length;
+  const { a, b } = ols(y.map(Math.log));
+  const at = (t: number) => Math.exp(a + b * t);
   return {
     spec: { kind: "drift" },
-    predict: (k) => last * Math.pow(g, k),
-    sigma: std(resid),
-    params: { monthlyGrowth: g - 1, last },
+    predict: (k) => at(n - 1 + k),
+    sigma: std(y.map((v, t) => v - at(t))),
+    params: { monthlyGrowth: Math.exp(b) - 1, last: y[n - 1] },
   };
 }
 
@@ -154,6 +158,10 @@ export type SeriesEvidence = {
   /**
    * Autocorrelation of the detrended series at lag `period`, in -1..1.
    * Above ~0.3 with two or more full cycles is a real annual cycle.
+   *
+   * Averaged over the pairs that exist. A series of n months only has n - period pairs a year
+   * apart; dividing by all n, as the first version did, shrank every reading by a third or more,
+   * so real cycles fell under the cut-off.
    */
   seasonalStrength: number;
   /** Full cycles of `period` the history actually covers. */
@@ -176,7 +184,7 @@ export function evidence(y: number[], period = 12): SeriesEvidence {
     n,
     trendPerMonth: b / m,
     noiseRatio: std(det) / m,
-    seasonalStrength: den > 0 ? num / den : 0,
+    seasonalStrength: den > 0 && n > period ? Math.min(1, num / (n - period) / (den / n)) : 0,
     cycles,
     seasonalEstimable: cycles >= 2,
   };
