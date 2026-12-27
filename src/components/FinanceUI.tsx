@@ -156,9 +156,9 @@ export function InsightLine({ projection, scrub, show }: { projection: Projectio
   );
 }
 
-export type Tool = "track" | "crash";
+export type Tool = "track" | "crash" | "long" | "vault";
 
-/** Opens the galaxy's two tools: how Orbit did before, and how you'd hold up. */
+/** Opens the galaxy's tools: how Orbit did before, how you'd hold up, what decades do, and how data stays safe. */
 export function ToolButtons({
   tool,
   show,
@@ -173,6 +173,8 @@ export function ToolButtons({
   const items: { id: Tool; label: string }[] = [
     ...(hasTrack ? [{ id: "track" as const, label: "Track record" }] : []),
     { id: "crash", label: "Crash test" },
+    { id: "long", label: "Long run" },
+    { id: "vault", label: "Data vault" },
   ];
   return (
     <div inert={!show} className={"flex gap-2 " + materialize(show)}>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
 import type { Scenario } from "@/lib/finance/scenario";
+import { redact, redactionNotice } from "@/lib/privacy";
 import type { CategoryKey, PersonaId } from "@/lib/finance/synth";
 import type {
   ChatBrief,
@@ -208,11 +209,12 @@ export function useCompanion(actions: SceneActions): Companion {
 
   const send = useCallback(
     async (text: string) => {
-      const t = text.trim();
+      // before anything else: private details never reach storage, our server or NVIDIA
+      const { text: t, removed } = redact(text.trim());
       if (!t || sending.current) return;
       sending.current = true;
       setError(null);
-      setNotice(null);
+      setNotice(redactionNotice(removed));
       try {
         commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
         setBusy("thinking");
