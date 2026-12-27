@@ -112,8 +112,8 @@ export const YOUNG_PRO: CategorySpec[] = [
 
 /** The two selectable demo datasets. "tristan" keeps the original student numbers. */
 export const PERSONAS = {
-  tristan: { id: "tristan", label: "Tristan orbit", categories: COLLEGE_STUDENT },
-  yuva: { id: "yuva", label: "Yuva orbit", categories: YOUNG_PRO },
+  tristan: { id: "tristan", label: "Student", categories: COLLEGE_STUDENT },
+  yuva: { id: "yuva", label: "Early career", categories: YOUNG_PRO },
 } as const;
 export type PersonaId = keyof typeof PERSONAS;
 

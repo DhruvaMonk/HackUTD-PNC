@@ -12,8 +12,8 @@ const serif = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "3D Graphs",
-  description: "Plot and explore interactive 3D graphs.",
+  title: "Orbit",
+  description: "See where your money is headed, and how far off the forecast has been. Uses made-up demo data.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

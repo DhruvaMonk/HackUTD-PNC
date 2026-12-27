@@ -119,7 +119,11 @@ export async function chat(input: {
   // own finances here, and that must not be flagged as private data)
   const neutral = "The user is talking about their own personal finances.";
   let verdict = await screen(neutral, data.reply);
-  if (!verdict.safe) {
+  if (verdict.unavailable) {
+    // no verdict means no reply goes out; a rewrite could not be checked either
+    safety = "fallback";
+    data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
+  } else if (!verdict.safe) {
     safety = "rewritten";
     ({ data, record } = await draft(
       "Your previous draft was flagged as unsafe financial advice. Rewrite it with no specific product, no promised return, and no certainty about the future; keep it to understanding and options.",

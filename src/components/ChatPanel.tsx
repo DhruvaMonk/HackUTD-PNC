@@ -316,8 +316,8 @@ export default function ChatPanel({
           </svg>
         </button>
       </form>
-      <p className="px-5 pb-3 text-center text-[0.75rem] text-white/30">
-        An AI, not a financial advisor. You decide everything.
+      <p className="px-5 pb-3 text-center text-[0.8rem] leading-snug text-white/60">
+        Messages go to NVIDIA’s models, so skip names and account numbers. Pluto is an AI, not a financial advisor.
       </p>
     </section>
   );
