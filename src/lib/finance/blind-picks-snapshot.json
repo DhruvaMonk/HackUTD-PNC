@@ -1,0 +1,64 @@
+{
+  "version": "1f3ryub",
+  "note": "Methods Nemotron picked for the student profile from the first 30 months only. Recorded from the scripts/eval-estimator.ts run of Nov 8, 2026.",
+  "picks": {
+    "income": {
+      "spec": {
+        "kind": "seasonal",
+        "period": 12
+      },
+      "source": "nemotron"
+    },
+    "housing": {
+      "spec": {
+        "kind": "linear"
+      },
+      "source": "nemotron"
+    },
+    "essentials": {
+      "spec": {
+        "kind": "naive"
+      },
+      "source": "nemotron"
+    },
+    "discretionary": {
+      "spec": {
+        "kind": "seasonal",
+        "period": 12
+      },
+      "source": "nemotron"
+    },
+    "subscriptions": {
+      "spec": {
+        "kind": "linear"
+      },
+      "source": "nemotron"
+    },
+    "checking": {
+      "spec": {
+        "kind": "seasonal",
+        "period": 12
+      },
+      "source": "nemotron"
+    },
+    "savings": {
+      "spec": {
+        "kind": "linear"
+      },
+      "source": "nemotron"
+    },
+    "retirement": {
+      "spec": {
+        "kind": "linear"
+      },
+      "source": "nemotron"
+    },
+    "card": {
+      "spec": {
+        "kind": "seasonal",
+        "period": 12
+      },
+      "source": "nemotron"
+    }
+  }
+}
