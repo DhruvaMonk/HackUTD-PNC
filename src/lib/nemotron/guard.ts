@@ -29,6 +29,8 @@ const CATEGORIES = [
 
 export type GuardResult = {
   safe: boolean;
+  /** True when there was no readable verdict, so `safe` is false out of caution. */
+  unavailable?: boolean;
   /** Only the categories from OUR taxonomy. This is what you show the user. */
   categories: string[];
   /** Everything the classifier returned, including its built-in taxonomy. */
@@ -59,8 +61,8 @@ function prompt(userMsg: string, agentMsg: string) {
 }
 
 /**
- * Screen one recommendation. Fails OPEN on a transport error - a dead endpoint
- * must not blank the UI mid-demo - but fails CLOSED on an "unsafe" verdict.
+ * Screen one recommendation. Fails CLOSED: if the classifier can't be reached, or its
+ * answer can't be read, the text counts as unsafe and the caller shows a safe stand-in.
  */
 export async function screen(userMsg: string, agentMsg: string): Promise<GuardResult> {
   const body: ChatCompletionCreateParamsNonStreaming = {
@@ -79,7 +81,8 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
       "Response Safety"?: string;
       "Safety Categories"?: string;
     };
-    const verdict = (parsed["Response Safety"] ?? parsed["User Safety"] ?? "safe").toLowerCase();
+    const verdict = (parsed["Response Safety"] ?? parsed["User Safety"])?.trim().toLowerCase();
+    if (verdict !== "safe" && verdict !== "unsafe") throw new Error("no readable verdict");
     // The classifier answers with its own built-in S1-S23 taxonomy as well as
     // ours, so a blocked finance recommendation comes back tagged with things
     // like "Controlled/Regulated Substances". Verified live: the verdict is
@@ -94,6 +97,6 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
       raw,
     };
   } catch {
-    return { safe: true, categories: [], allCategories: [], raw: raw || "guard unavailable" };
+    return { safe: false, unavailable: true, categories: [], allCategories: [], raw: raw || "guard unavailable" };
   }
 }
