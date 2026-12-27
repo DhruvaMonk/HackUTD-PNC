@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { formatUSD } from "@/lib/finance/scene-bridge";
 import type { Scrub } from "@/lib/finance/scrub";
 import { HIDDEN_MONTHS, type TrackRecord, type TrackRow } from "@/lib/finance/track-record";
+import type { PersonaId } from "@/lib/finance/synth";
 import { Divider } from "./Ornaments";
 import { SidePanel } from "./SidePanel";
 
@@ -21,6 +22,12 @@ const METHOD: Record<TrackRow["model"], string> = {
   linear: "a steady trend",
   seasonal: "a yearly cycle",
 };
+
+/**
+ * How the built-in rules did on 1,000 made-up people per profile, from scripts/calibration.ts
+ * (Dec 27, 2026). A single track record is one draw; this is what to expect on average.
+ */
+const POPULATION_GAIN: Record<PersonaId, number> = { tristan: 41, yuva: 34 };
 
 /** Guess (line), likely range (band) and what happened (dots) for the hidden months. */
 function MiniChart({ row, at }: { row: TrackRow; at: number }) {
@@ -56,11 +63,13 @@ function MiniChart({ row, at }: { row: TrackRow; at: number }) {
 export default function TrackRecordPanel({
   open,
   track,
+  person,
   rewind,
   onClose,
 }: {
   open: boolean;
   track: TrackRecord;
+  person: PersonaId;
   rewind: Scrub;
   onClose: () => void;
 }) {
@@ -85,6 +94,10 @@ export default function TrackRecordPanel({
       <ul className="mt-2 space-y-0.5 text-[0.95rem] text-white/75">
         <li>
           {track.beat} of {track.rows.length} beat the simple guess, {track.lost} lost{track.tied ? `, ${track.tied} tied` : ""}.
+        </li>
+        <li>
+          One person can be lucky or unlucky. On 1,000 made-up people like this one, our rules were{" "}
+          {POPULATION_GAIN[person]}% closer.
         </li>
         <li>
           The truth landed in the likely range {track.inRange} of {track.checks} times. The goal is 8 in 10.

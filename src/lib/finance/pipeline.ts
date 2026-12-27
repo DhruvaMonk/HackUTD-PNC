@@ -185,7 +185,7 @@ function seedFromSnapshot() {
       call: c.model.call,
     };
   }
-  // the picks Nemotron made on Nov 8, 2026 when it could only see the first 30 months
+  // the picks Nemotron made when it could only see the first 30 months
   const blind = blindSnapshot.version === s.version ? (blindSnapshot.picks as BlindPicks) : {};
   chosen.set(s.version, { choices, blind, fromSnapshot: true });
 }
