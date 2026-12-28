@@ -1405,7 +1405,7 @@ function FluidDock({
   const canOpen = inGraph || finance;
   const canAdd = inGraph && !finance;
   if (!inGraph) return (
-    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:right-2 max-sm:top-[2.05rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
+    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:left-3 max-sm:right-auto max-sm:top-[4.6rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
       aria-label="Find account" value="" onChange={e => onSelect(Number(e.target.value))}>
       <option value="" disabled>Find account</option>
       {SYSTEMS.map(system => (
@@ -2057,11 +2057,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         </details>
       )}
       {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && !chatOpen && feedStep===null && (
-        <button className="absolute bottom-24 left-5 z-10 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80 hover:underline max-sm:bottom-6 max-sm:left-1/2 max-sm:-translate-x-1/2"
+        <button className="absolute bottom-24 left-5 z-10 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80 hover:underline max-sm:bottom-[11.6rem] max-sm:left-1/2 max-sm:-translate-x-1/2"
           onClick={()=>{setFocus(-1);setRealView(false);scrub.set(0);setFeedStep(0);}}>Replay account updates</button>
       )}
       {feedStep!==null && !inGraph && <SampleFeed step={feedStep}
-        next={()=>setFeedStep(feedStep+1)} close={()=>{setFeedStep(null);scrub.set(0);}} />}
+        next={()=>setFeedStep(feedStep+1)} close={()=>{setFeedStep(null);setPanelOpen(false);setFocus(-1);scrub.set(0);}} />}
       {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
         const parsed = DirectorMove.safeParse(move);
         if (!parsed.success || !realData) return;
@@ -2204,7 +2204,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       {realData && (
         <div
           className={
-            "pointer-events-none absolute bottom-[7.7rem] max-sm:bottom-[8.3rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
+            "pointer-events-none absolute bottom-[7.7rem] max-sm:bottom-[9.35rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
             "transition-[left] duration-500 motion-reduce:transition-none " +
             // moves over with the planets (see PanelShift), so the sidebar never covers the sentence
             (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
