@@ -21,6 +21,8 @@ import {
 import { FluidSim, TANK } from "@/lib/fluid-sim";
 import type { SurfaceFn } from "@/lib/expression";
 import { OverlapField } from "@/lib/overlap";
+import { SYSTEMS, orbitScale, systemOf, experiment, problem, accounts, balance, type Move, type Destination } from "@/lib/galaxy";
+import { GalaxyLinks, GalaxyNav, Trial, type DragPath } from "./GalaxyLinks";
 import { createSolarScenery } from "@/lib/solar-scenery";
 import {
   ViewTransition,
@@ -32,7 +34,7 @@ import {
   orbitTilt,
   spinAxis,
   spinRate,
-  systemRadius,
+
 } from "@/lib/solar-system";
 import { Spring, glide } from "@/lib/spring";
 import { SurfaceSkin } from "@/lib/surface-skin";
@@ -348,6 +350,7 @@ function pickFluid(
 // ---------------------------------------------------------------------------
 
 function SimDriver({
+  path,
   fluids,
   conductor,
   overlap,
@@ -362,6 +365,7 @@ function SimDriver({
   overlap: OverlapField;
   overlapDimming: number;
   scrub: Scrub;
+  path: DragPath;
   orbitTargets: number[];
   /** Set while the track record is open: planets then show what really happened. */
   track: TrackRecord | null;
@@ -430,17 +434,19 @@ function SimDriver({
       const target = targets[i] ?? i;
       let ob = orbits.current.get(f.id);
       if (!ob) {
-        ob = { idx: target, angle: orbitPhase(target) };
+        ob = { idx: target, angle: orbitPhase(target) + systemOf(f.data?.key) };
         orbits.current.set(f.id, ob);
       }
       ob.idx += (target - ob.idx) * (1 - Math.exp(-d / ORBIT_GLIDE_TAU));
-      ob.angle += orbitSpeed(ob.idx) * d;
-      const rr = orbitRadius(ob.idx);
+      if (!path.active && !path.hover) ob.angle += orbitSpeed(ob.idx) * d * 0.45;
+      const rr = orbitRadius(ob.idx) * (orbitScale[systemOf(f.data?.key)] ?? 1);
       const tl = orbitTilt(ob.idx);
       const zz = rr * Math.sin(ob.angle);
       tmp.orbit[0] = rr * Math.cos(ob.angle);
       tmp.orbit[1] = -zz * Math.sin(tl);
       tmp.orbit[2] = zz * Math.cos(tl);
+      const center = SYSTEMS[systemOf(f.data?.key)]?.center;
+      if (center) for (let j = 0; j < 3; j++) tmp.orbit[j] += center[j];
       // carry the whole planet rigidly, so orbiting never smears it
       sim.translate(
         home[0] + (tmp.orbit[0] - home[0]) * launch - sim.orbitX,
@@ -642,28 +648,18 @@ function Tank({
 }
 
 /** The sun, its orbit rings and the starfield. */
-function SolarSystem({
-  conductor,
-  count,
-}: {
-  conductor: ViewTransition;
-  count: number;
-}) {
-  const scenery = useMemo(() => createSolarScenery(MAX_FLUIDS), []);
-  const live = useRef(count);
-  useEffect(() => {
-    live.current = count;
-  }, [count]);
-  useEffect(() => () => scenery.dispose(), [scenery]);
-  useFrame(({ camera }) =>
-    scenery.update(
-      conductor.p,
-      conductor.t,
-      live.current,
-      camera as THREE.PerspectiveCamera,
-    ),
-  );
-  return <primitive object={scenery.group} />;
+function SolarSystem({ conductor }: { conductor: ViewTransition }) {
+  const systems = useMemo(() => SYSTEMS.map((system, i) => {
+    const scenery = createSolarScenery(system.keys.length, system.color, i === 0, i === 2);
+    scenery.solarOnly.position.set(...system.center);
+    for (const ring of scenery.solarOnly.children) if (ring instanceof THREE.LineLoop) ring.scale.setScalar(orbitScale[i]);
+    return scenery;
+  }), []);
+  useEffect(() => () => systems.forEach(s => s.dispose()), [systems]);
+  useFrame(({ camera }) => systems.forEach((s,i) => {
+    s.update(conductor.p, conductor.t, SYSTEMS[i].keys.length, camera as THREE.PerspectiveCamera);
+  }));
+  return <>{systems.map(s => <primitive key={s.group.uuid} object={s.group} />)}</>;
 }
 
 // ---------------------------------------------------------------------------
@@ -671,11 +667,19 @@ function SolarSystem({
 // ---------------------------------------------------------------------------
 
 function Interaction({
+  navigate, inspect, enabled, path, drop,
+  focus,
   fluids,
   dimming,
   conductor,
 }: {
   fluids: FluidEntry[];
+  path: DragPath;
+  drop: (to: Destination) => void;
+  navigate: (index: number) => void;
+  inspect: (id: number) => void;
+  enabled: boolean;
+  focus: number;
   dimming: number;
   conductor: ViewTransition;
 }) {
@@ -683,7 +687,13 @@ function Interaction({
   const { camera, gl, scene } = useThree();
   const aspect = useThree((st) => st.size.width / st.size.height);
 
+  const aim = useMemo(() => new THREE.Vector3(), []);
+  const desired = useMemo(() => focus < 0 ? SUN_CENTER : new THREE.Vector3(...SYSTEMS[focus].center), [focus]);
   const extraZoom = useRef(0);
+  const framing = useRef(1);
+  const controls = useRef({ focus, navigate, inspect, enabled, drop });
+  useEffect(() => { controls.current = { focus, navigate, inspect, enabled, drop }; }, [focus, navigate, inspect, enabled, drop]);
+  const fitted = useRef(0);
   const live = useRef({ fluids, dimming });
   useEffect(() => {
     live.current = { fluids, dimming };
@@ -732,10 +742,12 @@ function Interaction({
     const halfFov = THREE.MathUtils.degToRad(
       (camera as THREE.PerspectiveCamera).fov / 2,
     );
-    const reach = systemRadius(fluids.length) + 0.9;
-    const fit = (reach * 1.1) / (Math.tan(halfFov) * Math.min(1, aspect));
-    input.current.zoom[1].to(THREE.MathUtils.clamp(fit, 5, 44));
-  }, [fluids.length, aspect, camera]);
+    const reach = focus < 0 ? Math.max(9.45, 14.7 / aspect) :
+      (orbitRadius(SYSTEMS[focus].keys.length - 1) * orbitScale[focus] + 1.5) / Math.min(1, aspect);
+    const fit = reach / Math.tan(halfFov);
+    fitted.current = THREE.MathUtils.clamp(fit, 5, 74);
+    input.current.zoom[1].to(fitted.current);
+  }, [focus, aspect, camera]);
 
   useEffect(() => {
     const el = gl.domElement;
@@ -750,6 +762,34 @@ function Interaction({
         -((e.clientY - r.top) / r.height) * 2 + 1,
       );
     };
+    // Test against the same world positions used by the fluid simulation.
+    const pickGalaxy = (e: MouseEvent): {group:number; body:number|null} => {
+      const rect = el.getBoundingClientRect();
+      const distance = (x:number,y:number,z:number) => {
+        const v = tmp.point.set(x,y,z).project(camera);
+        return Math.abs(v.z)>1 ? Infinity : Math.hypot((1+v.x)*rect.width/2 + rect.left-e.clientX,
+          (1-v.y)*rect.height/2 + rect.top-e.clientY);
+      };
+      let group = -1, body: number | null = null, nearest = Infinity;
+      const px = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.position.distanceTo(tmp.target));
+      for (const f of live.current.fluids) {
+        if (!f.data) continue;
+        const sim = f.sim;
+        const d = distance(sim.orbitX,sim.orbitY,sim.orbitZ);
+        if (d < Math.max(24,sim.ballRadius*px+11) && d < nearest) {
+          nearest = d; body = f.id; group = systemOf(f.data.key);
+        }
+      }
+      if (body === null) SYSTEMS.forEach((sys,i) => {
+        const d = distance(...sys.center);
+        const extent = (orbitRadius(sys.keys.length-1)*orbitScale[i]+.7)*px;
+        if (d < extent && d/extent < nearest) { group=i; nearest=d/extent; }
+      });
+      return { group, body };
+    };
+    let press: { x:number; y:number; hit:ReturnType<typeof pickGalaxy> } | null = null;
+    let lastSwitch = -Infinity;
+    let fromChecking = false;
     const down = (e: PointerEvent) => {
       // touching the scene stops any glide dead, like catching a spinning globe
       s.vTheta = 0;
@@ -763,6 +803,12 @@ function Interaction({
         return;
       }
       if (e.button !== 0) return;
+      path.hover = false;
+      press = conductor.p > .9 && controls.current.enabled ?
+        { x:e.clientX, y:e.clientY, hit:pickGalaxy(e) } : null;
+      const clicked = press?.hit.body;
+      fromChecking = !!press && controls.current.focus < 0 &&
+        live.current.fluids.some(f => f.id === clicked && f.data?.key === "checking");
       setNdc(e);
       el.setPointerCapture(e.pointerId);
 
@@ -798,6 +844,31 @@ function Interaction({
     const move = (e: PointerEvent) => {
       setNdc(e);
       s.inside = true;
+      if (press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>5) press=null;
+      if (fromChecking && !press && s.dragging) {
+        path.active = true;
+        const hit = pickGalaxy(e);
+        const target = live.current.fluids.find(f => f.id === hit.body);
+        const key = target?.data?.key;
+        path.target = key==="savings" || key==="retirement" || key==="card" ? key : null;
+        if (path.target && target) {
+          const sim = target.sim;
+          path.end.set(sim.orbitX,sim.orbitY,sim.orbitZ);
+        } else {
+          tmp.ray.setFromCamera(s.ndc,camera);
+          camera.getWorldDirection(tmp.normal);
+          s.grabPlane.setFromNormalAndCoplanarPoint(tmp.normal,tmp.target);
+          tmp.ray.ray.intersectPlane(s.grabPlane,path.end);
+        }
+        el.style.cursor = path.target ? "copy" : "grabbing";
+        return;
+      }
+      if (fromChecking && press) return;
+      if (!s.dragging && !s.grabbing) {
+        const hit = conductor.p>.9 && controls.current.enabled ? pickGalaxy(e) : null;
+        path.hover = hit?.body != null;
+        el.style.cursor = path.hover ? "grab" : hit && hit.group>=0 ? "pointer" : "default";
+      }
       if (s.dragging) {
         const v = activeView();
         const dTheta = -(e.clientX - s.lastX) * 0.007;
@@ -816,6 +887,22 @@ function Interaction({
       }
     };
     const up = (e: PointerEvent) => {
+      if (path.active && e.type==="pointerup" && controls.current.enabled && path.target) {
+        const hit = pickGalaxy(e);
+        if (live.current.fluids.some(f=>f.id===hit.body && f.data?.key===path.target))
+          controls.current.drop(path.target);
+      }
+      path.hover = false;
+      path.active = false;
+      path.target = null;
+      fromChecking = false;
+      if (press && e.type === "pointerup" && controls.current.enabled && Math.hypot(e.clientX-press.x,e.clientY-press.y)<=5) {
+        const {group,body} = press.hit;
+        s.vTheta = s.vPhi = 0;
+        controls.current.navigate(group);
+        if (body !== null) controls.current.inspect(body);
+      }
+      press = null;
       if (s.grabbing) {
         s.grabSim?.releaseGrab(); // points stay pinned where they were let go
         s.grabbing = false;
@@ -835,14 +922,31 @@ function Interaction({
       if (e.pointerType !== "mouse") s.inside = false;
     };
     const leave = () => {
+      path.hover = false;
       if (!s.dragging) s.inside = false;
       s.hasPrev = false;
     };
     const noMenu = (e: Event) => e.preventDefault();
     const wheel = (e: WheelEvent) => {
+      path.hover = false;
       e.preventDefault();
       const v = activeView();
-      const [lo, hi] = v === 0 ? [1.8, 7] : [3, 45];
+      if (v === 1 && conductor.p > .9 && controls.current.enabled) {
+        const ctl = controls.current;
+        const hit = pickGalaxy(e);
+        if (e.timeStamp-lastSwitch < 380) return;
+        if (e.deltaY < 0 && hit.group >= 0 && hit.group !== ctl.focus) {
+          ctl.navigate(hit.group);
+          lastSwitch = e.timeStamp;
+          return;
+        }
+        if (e.deltaY > 0 && ctl.focus >= 0 && s.zoom[1].target >= fitted.current * .97) {
+          ctl.navigate(-1);
+          lastSwitch = e.timeStamp;
+          return;
+        }
+      }
+      const [lo, hi] = v === 0 ? [1.8, 7] : [3, 75];
       // scroll sets where the zoom is heading; the spring carries the camera there
       const z = s.zoom[v];
       z.to(z.target * Math.exp(e.deltaY * 0.001));
@@ -865,7 +969,7 @@ function Interaction({
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("contextmenu", noMenu);
     };
-  }, [gl, camera, tmp, conductor]);
+  }, [gl, camera, tmp, conductor, path]);
 
   useFrame((_, delta) => {
     const s = input.current;
@@ -908,13 +1012,29 @@ function Interaction({
     const d0 = s.zoom[0].advance(dt);
     // Reserve vertical space for the summary and scrubber on shorter screens.
     const height = gl.domElement.clientHeight;
-    const d1 = s.zoom[1].advance(dt) * Math.max(1.14, Math.min(1.85, height / Math.max(1, height - 315) * 0.84));
+    const room = Math.max(1.14, Math.min(2.1, height / Math.max(1, height - 335) * 0.91));
+    let frame = room;
+    if (focus < 0) {
+      let extent = 0;
+      for (const [index, system] of SYSTEMS.entries()) {
+        const [x,,z] = system.center;
+        const right = Math.abs(x * Math.cos(s.theta) - z * Math.sin(s.theta));
+        const down = x * Math.sin(s.theta) + z * Math.cos(s.theta);
+        const count = live.current.fluids.filter(f => systemOf(f.data?.key) === index).length;
+        const radius = orbitRadius(Math.max(0,count-1))*orbitScale[index]+1.25;
+        extent = Math.max(extent, (right+radius)/aspect, (Math.abs(down)+radius)*room);
+      }
+      frame = extent / Math.max(9.45,14.7/aspect);
+    }
+    framing.current += (frame-framing.current)*(1-Math.exp(-dt*5));
+    const d1 = s.zoom[1].advance(dt) * framing.current;
     const largest = Math.max(0, ...live.current.fluids.map(f => f.sim.ballRadius));
     const extra = Math.max(0, largest - 1.05) * 3;
     extraZoom.current += (extra - extraZoom.current) * (1 - Math.exp(-dt * 5));
     const dist = d0 + (d1 + extraZoom.current - d0) * e;
     const phi = s.phi[0] + (s.phi[1] - s.phi[0]) * e;
-    tmp.target.copy(TANK_CENTER).lerp(SUN_CENTER, e);
+    aim.lerp(desired, 1 - Math.exp(-dt * 6));
+    tmp.target.copy(TANK_CENTER).lerp(aim, e);
     const sp = Math.sin(phi);
     camera.position.set(
       tmp.target.x + dist * sp * Math.sin(s.theta),
@@ -1272,6 +1392,18 @@ function FluidDock({
   const finance = fluids.some((f) => f.data);
   const canOpen = inGraph || finance;
   const canAdd = inGraph && !finance;
+  if (!inGraph) return (
+    <select className="absolute right-4 top-5 z-10 max-w-[29vw] rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
+      aria-label="Find account" value="" onChange={e => onSelect(Number(e.target.value))}>
+      <option value="" disabled>Find account</option>
+      {SYSTEMS.map(system => (
+        <optgroup key={system.name} label={system.name}>
+          {fluids.filter(f => f.data && system.keys.includes(f.data.key)).map(f =>
+            <option key={f.id} value={f.id}>{f.data?.label}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
   return (
     <div
       role="group"
@@ -1370,9 +1502,15 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [dimming, setDimming] = useState(DEFAULT_DIMMING);
   const [overlapDimming, setOverlapDimming] = useState(DEFAULT_OVERLAP_DIMMING);
   const [underDimming, setUnderDimming] = useState(DEFAULT_UNDER_DIMMING);
+  const path = useMemo<DragPath>(() => ({ hover:false, active:false, end:new THREE.Vector3(), target:null }), []);
+  const [focus, setFocus] = useState(-1);
+  const [trial, setTrial] = useState<Move | null>(null);
+  const [ledger, setLedger] = useState<Record<PersonaId, Move[]>>({ tristan: [], yuva: [] });
   const [view, setView] = useState<View>("solar");
   const changeView = (v: View) => {
     if (v === view) return;
+    setFocus(-1);
+    setTrial(null);
     if (v === "graph") {
       if (crash || incoming || tool === "change") exitScenario();
       setTool(null); // the tools belong to the galaxy
@@ -1393,12 +1531,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
+  const previewRef = useRef<(move: Move) => string>(() => "Still loading. Try again.");
   const monthsRef = useRef<string[]>([]);
   const scenarioRef = useRef<(s: Scenario) => void>(() => {});
   const priorityRef = useRef<(order: CategoryKey[]) => void>(() => {});
   const sceneActions = useMemo(
     () => ({
       persona,
+      preview: (move: Move) => previewRef.current(move),
       months: () => monthsRef.current,
       onScenario: (s: Scenario) => scenarioRef.current(s),
       onPriority: (order: CategoryKey[]) => priorityRef.current(order),
@@ -1408,7 +1548,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const companion = useCompanion(sceneActions);
   // what the user has told Pluto (their plans) is part of the forecast
   const projection = useProjection(companion.profile.adjustments, persona);
-  const realData = projection.data;
+  const realData = useMemo(() => projection.data ? ledger[persona].reduce(experiment, projection.data) : null,
+    [projection.data, persona, ledger]);
   useEffect(() => { monthsRef.current = realData?.futureMonths ?? []; }, [realData]);
   const previousPlans = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -1431,7 +1572,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [crash, setCrash] = useState<Crash | null>(null);
   const [incoming, setIncoming] = useState(false); // a meteor is on its way
   const { overlay, crashed } = useOverlay(realData, scenario, crash);
-  const activeData = overlay ? overlay.projection : realData;
+  const trialData = useMemo(() => trial && realData ? experiment(realData, trial) : null, [realData, trial]);
+  const activeData = trialData ?? overlay?.projection ?? realData;
   const scene = useMemo(
     // a scenario overlay is sized against the real projection, so normal planets
     // keep their size and only the changed category balloons
@@ -1499,6 +1641,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     sfxUnwarp();
   };
   const openTool = (t: Tool) => {
+    setTrial(null); setFocus(-1);
     if (tool === t) return setTool(null);
     if (t !== "crash" || tool === "change") exitScenario();
     if (t === "track") rewind.set(0);
@@ -1515,13 +1658,15 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       setCrash(null);
     }
     setTool(null);
+    setTrial(null); setFocus(-1);
     setPersona(id);
   };
   // Escape also leaves the hypothetical
   useEffect(() => {
-    if (!scenario && !crash) return;
+    if (!scenario && !crash && !trial) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (trial) { setTrial(null); scrub.set(0); return; }
         setTool(current => current === "change" ? null : current);
         scrub.set(savedScrub.current);
         setScenario(null);
@@ -1531,7 +1676,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [scenario, crash, scrub]);
+  }, [scenario, crash, scrub, trial]);
   useEffect(() => {
     scenarioRef.current = enterScenario;
   });
@@ -1554,8 +1699,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   // target orbit index per fluid (by array position), from the current priority
   const orbitTargets = useMemo(() => {
     const keys = fluids.map((f) => f.data?.key).filter(Boolean) as CategoryKey[];
-    const order = orbitOrder(keys, priority);
-    return fluids.map((f, i) => (f.data ? order.get(f.data.key) ?? i : i));
+    return fluids.map((f, i) => {
+      if (!f.data) return i;
+      const system = systemOf(f.data.key);
+      return orbitOrder(keys.filter(k => systemOf(k) === system), priority).get(f.data.key) ?? i;
+    });
   }, [fluids, priority]);
   // Pluto can set the whole order; dedupe and backfill any it left out so all
   // eight planets are always present.
@@ -1676,10 +1824,12 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   // clicking the open fluid's orb again folds the sidebar away
   const selectFluid = (id: number) => {
+    setTrial(null);
     if (tool === "change") exitScenario();
     setTool(null);
     setPanelOpen(!(panelOpen && id === selectedId));
     setSelectedId(id);
+    if (!inGraph && !overlay) { setChatOpen(false); setFocus(systemOf(fluids.find(f => f.id === id)?.data?.key)); }
   };
   const selectedIndex = Math.max(
     0,
@@ -1691,9 +1841,22 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const closePanel = () => setPanelOpen(false);
   // Pluto: the overseer briefs it each time the window opens
   const [webgl] = useState(hasWebGL);
+  const systemLabels = useRef<(HTMLButtonElement | null)[]>([]);
   const tags = useRef<(HTMLDivElement | null)[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
+  useEffect(() => {
+    previewRef.current = move => {
+      if (!realData || projection.loading || projection.error) return "The demo accounts are still loading. Try again.";
+      const issue = problem(realData, move);
+      if (issue) return issue;
+      stopFlight();
+      setScenario(null); setCrash(null); setTool(null); setPanelOpen(false);
+      setChatOpen(false); setView("solar"); setFocus(-1); scrub.set(0); setTrial(move);
+      return "Preview only. Review the demo balances before confirming.";
+    };
+  });
   const toggleChat = () => {
+    setTrial(null); setFocus(-1);
     if (tool === "change" || tool === "health") { exitScenario(); setTool(null); }
     const next = !chatOpen;
     setChatOpen(next);
@@ -1727,7 +1890,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             intensity={0.6}
             color="#7aa7ff"
           />
-          <SimDriver
+          <SimDriver path={path}
             fluids={fluids}
             conductor={conductor}
             overlap={overlap}
@@ -1739,14 +1902,15 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           />
           <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
-          {!track && !overlay && realData && (
+          {!track && !overlay && !trial && realData && (
             <FocusRing fluids={fluids} projection={realData} scrub={scrub} conductor={conductor} />
           )}
           {(incoming || crash) && <Meteor key={incoming ? "in" : "hit"} landed={!incoming} fluids={fluids} target="checking" conductor={conductor} />}
           <PanelShift open={!inGraph && (tool !== null || panelOpen)} />
-          <LabelTracker fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
+          <LabelTracker path={path} fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
           <Tank conductor={conductor} scene={scene} />
-          <SolarSystem conductor={conductor} count={fluids.length} />
+          <SolarSystem conductor={conductor} />
+          <GalaxyLinks path={path} fluids={fluids} conductor={conductor} trial={trial?.destination ?? null} labels={systemLabels} />
           <OverlapUpdater fluids={fluids} overlap={overlap} />
           {fluids.map((f) => (
             <FluidLayer
@@ -1759,7 +1923,16 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
               inflation={f.data ? INFLATION[f.data.key] ?? 0 : 0}
             />
           ))}
-          <Interaction
+          <Interaction path={path} drop={destination => {
+              if (!realData) return;
+              const amount=Math.min(100, Math.floor(balance(realData,"checking")),
+                destination==="card" ? Math.floor(balance(realData,"card")) : Infinity);
+              if (amount>0) previewRef.current({destination,amount});
+            }}
+            enabled={!trial && !tool && !chatOpen && !overlay}
+            navigate={i => { setFocus(i); setPanelOpen(false); }}
+            inspect={id => { setSelectedId(id); setPanelOpen(true); }}
+            focus={focus}
             fluids={fluids}
             dimming={dimming}
             conductor={conductor}
@@ -1803,7 +1976,24 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
 
       <PageFrame />
-      {realData && activeData && !inGraph && !panelOpen && !chatOpen && !incoming &&
+      {webgl && !inGraph && scene && !track && (
+        <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
+          hidden={!!tool || panelOpen || chatOpen || !!overlay || !!trial} />
+      )}
+      {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
+        <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
+          Demo #{ledger[persona].length} · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
+          <button className="ml-3 underline" onClick={() => setLedger(l => ({...l, [persona]:l[persona].slice(0,-1)}))}>Undo</button>
+        </div>
+      )}
+      {trial && trialData && realData && <Trial adjust={setTrial} from={realData} to={trialData} move={trial}
+        confirm={() => {
+          if (problem(realData, trial) || projection.loading || projection.error) return;
+          setLedger(l => ({...l, [persona]:[...l[persona], trial]}));
+          setTrial(null); scrub.set(0);
+        }}
+        scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
+      {realData && activeData && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
         (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
         <Overview base={realData} view={activeData} page={tool}
           open={openTool}
@@ -1889,7 +2079,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           scrub={scrub}
           scene={scene}
           show={!inGraph && !track && tool !== "change"}
-          scrubMax={crash ? Math.max(DEFAULT_SCRUB_MONTHS, overlay?.run ?? 0) : overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
+          scrubMax={trial ? 12 : crash ? Math.max(DEFAULT_SCRUB_MONTHS, overlay?.run ?? 0) : overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
         />
       )}
       {realData && (
@@ -1901,8 +2091,10 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
           }
         >
-          <InsightLine projection={realData} scrub={scrub} show={!inGraph && !track && !overlay && !incoming} />
-          <ToolButtons tool={tool} show={!inGraph} hasTrack={!!realData.track} onOpen={openTool} />
+          {webgl && !inGraph && focus < 0 && !trial && !panelOpen && !chatOpen && !tool && !overlay &&
+            <span className="text-xs tracking-wide text-white/65">Zoom into a sun · Drag Checking to another account to preview a move</span>}
+          <InsightLine projection={realData} scrub={scrub} show={!inGraph && !track && !overlay && !incoming && !trial && focus < 0} />
+          <ToolButtons tool={tool} show={!inGraph && !trial} hasTrack={!!realData.track} onOpen={openTool} />
         </div>
       )}
       {realData?.track && (
@@ -1931,10 +2123,10 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         />
       )}
       {scene && (
-        <ControlCenter
+        <ControlCenter key={trial?.destination ?? "normal"}
           scrub={scrub}
           scene={scene}
-          show={!inGraph}
+          show={!inGraph && !trial}
           priority={priority}
           colors={planetColors}
           onMove={movePriority}

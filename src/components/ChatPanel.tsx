@@ -291,7 +291,7 @@ export default function ChatPanel({
           onKeyDown={onKeyDown}
           rows={2}
           maxLength={1500}
-          placeholder="Say anything. Skip anything."
+          placeholder="Try “Move $100 to savings”"
           aria-label="Message to Pluto"
           className={
             "min-w-0 flex-1 resize-none select-text rounded-2xl border border-white/[0.16] bg-black/30 px-3.5 py-2 " +
@@ -317,7 +317,7 @@ export default function ChatPanel({
         </button>
       </form>
       <p className="px-5 pb-3 text-center text-[0.8rem] leading-snug text-white/60">
-        Messages go to NVIDIA’s models. Orbit takes out account numbers, emails and phone numbers first, but it can’t spot names, so skip those. Pluto is an AI, not a financial advisor.
+        Demo transfers run locally. AI replies may send recent chat and profile details to NVIDIA. Skip names and account details.
       </p>
     </section>
   );

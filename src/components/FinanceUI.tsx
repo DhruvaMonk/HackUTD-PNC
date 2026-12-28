@@ -423,7 +423,7 @@ export function ControlCenter({
             })}
           </ol>
           <p className="mt-2.5 px-1 text-[0.88rem] italic leading-snug text-white/45">
-            Closer to the sun is what you protect first.
+            Closer to each sun is what you protect first within that system.
           </p>
         </aside>
       </div>

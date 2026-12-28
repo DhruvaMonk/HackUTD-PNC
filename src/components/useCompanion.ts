@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
+import { routeMove, type Move } from "@/lib/galaxy";
 import { explicitUpdate } from "@/lib/chat/explicit";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
 import type { Scenario } from "@/lib/finance/scenario";
@@ -61,6 +62,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 /** What Pluto can do to the scene besides talk: conjure a what-if, or reorder the orbits. */
 export type SceneActions = {
+  preview: (move: Move) => string;
   months: () => string[];
   persona: PersonaId;
   onScenario: (s: Scenario) => void;
@@ -204,7 +206,9 @@ export function useCompanion(actions: SceneActions): Companion {
         });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn’t reach Pluto.");
+      if (e instanceof Error && e.message.includes("NVIDIA_API_KEY"))
+        setNotice("Local demo · Try “Pay $300 toward my credit card.”");
+      else setError("Pluto is offline. Local demo transfers are available.");
     } finally {
       setBusy("idle");
       opening.current = false;
@@ -223,6 +227,14 @@ export function useCompanion(actions: SceneActions): Companion {
         commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
         setBusy("thinking");
 
+        const move = routeMove(t);
+        if (move) {
+          const reply = typeof move === "string" ? move : scene.current.preview(move);
+          const cur = latest.current;
+          commit({ ...cur, messages: [...cur.messages, { role: "assistant", content: reply }] });
+          setBusy("idle");
+          return;
+        }
         const local = explicitUpdate(t, latest.current.profile, scene.current.months());
         if (local) {
           const current = latest.current;

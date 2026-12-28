@@ -52,7 +52,7 @@ function makeWobble() {
  * is always there. In the tank the stars are dimmed toward the middle of the
  * screen so they never compete with the fluid.
  */
-export function createSolarScenery(maxOrbits: number) {
+export function createSolarScenery(maxOrbits: number, tint = SUN_CORE, field = true, dark = false) {
   const group = new THREE.Group();
   // sun, glows and rings: only drawn once the view starts to arrive
   const solarOnly = new THREE.Group();
@@ -161,7 +161,7 @@ export function createSolarScenery(maxOrbits: number) {
   }
 
   // ---- starfield ----
-  const STARS = 1400;
+  const STARS = field ? 1400 : 0;
   const sv = new Float32Array(STARS * 3);
   const base = new Float32Array(STARS); // each star's own brightness
   const sc = new Float32Array(STARS * 3); // colour, rewritten every frame to dim the middle
@@ -205,10 +205,16 @@ export function createSolarScenery(maxOrbits: number) {
   const wobbleCore = makeWobble();
   const wobbleInner = makeWobble();
   const wobbleOuter = makeWobble();
-  const coreColor = new THREE.Color(SUN_CORE);
+  const coreColor = new THREE.Color(dark ? "#090611" : tint);
+  if (!field) {
+    stars.visible = false;
+    for (const child of sun.children) {
+      if (child instanceof THREE.Sprite) child.material.color.set(tint);
+    }
+  }
 
   return {
-    group,
+    group, solarOnly, sun,
     /** `p` is the view transition (0 = tank, 1 = solar); `t` is the orbital clock. */
     update(p: number, t: number, orbitsInUse: number, camera: THREE.PerspectiveCamera) {
       // dim stars near the middle of the screen, more so in the tank than in the system
@@ -257,6 +263,8 @@ export function createSolarScenery(maxOrbits: number) {
         m.geometry?.dispose();
       });
       for (const f of fades) f.mat.dispose();
+      stars.material.dispose();
+      for (const entry of fades) if (entry.mat instanceof THREE.SpriteMaterial) entry.mat.map?.dispose();
       dot.dispose();
     },
   };

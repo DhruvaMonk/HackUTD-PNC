@@ -9,6 +9,8 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import type { FluidEntry } from "@/lib/fluid-config";
+import type { DragPath } from "./GalaxyLinks";
+import { SYSTEMS } from "@/lib/galaxy";
 import { keyInsight } from "@/lib/finance/insight";
 import type { Projection } from "@/lib/finance/projection";
 import { compactUSD, formatUSD } from "@/lib/finance/scene-bridge";
@@ -246,6 +248,7 @@ export function PanelShift({ open }: { open: boolean }) {
 
 /** Moves the HTML name tags to where their planets are. The tags themselves are plain DOM. */
 export function LabelTracker({
+  path,
   fluids,
   tags,
   conductor,
@@ -254,6 +257,7 @@ export function LabelTracker({
   rewind,
 }: {
   fluids: FluidEntry[];
+  path: DragPath;
   tags: RefObject<(HTMLDivElement | null)[]>;
   conductor: ViewTransition;
   scrub: Scrub;
@@ -264,8 +268,11 @@ export function LabelTracker({
   const visibility = useRef(new WeakMap<HTMLElement, number>());
   useFrame(({ camera, size }, delta) => {
     const a = arrived(conductor);
-    const placed: { el: HTMLElement; x: number; y: number; width: number; index: number }[] = [];
-    const bodies: { x: number; y: number; r: number }[] = [{ x: size.width/2, y: size.height/2, r: 26 }];
+    const placed: { el: HTMLElement; x: number; y: number; width: number; key: string; index: number }[] = [];
+    const bodies = SYSTEMS.map(s => {
+      v.set(...s.center).project(camera);
+      return { x:(v.x+1)*size.width/2, y:(1-v.y)*size.height/2-9, r:25 };
+    });
     fluids.forEach((f, i) => {
       const el = tags.current[i];
       if (!el) return;
@@ -289,10 +296,11 @@ export function LabelTracker({
       const diff = Math.round(value) - Math.round(f.data.amountAt(0));
       const good = (f.data.cat.kind === "balance" || f.data.cat.kind === "inflow") === (diff > 0);
       const change = scrub.k > 0 ? "  " + (diff > 0 ? "+" : diff < 0 ? "−" : "") + formatUSD(Math.abs(diff)) : "";
-      const text = now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : formatUSD(value) + change;
+      const canReceive = ["savings","retirement","card"].includes(f.data.key);
+      const text = path.active && canReceive ? (path.target===f.data.key ? "Release to preview" : f.data.key==="card" ? "Pay" : f.data.key==="retirement" ? "Invest" : "Save") : now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : formatUSD(value) + change;
       if (amount && amount.textContent !== text) amount.textContent = text;
       const width = Math.max(f.data.label.length * 7.5, text.length * 7) + 10;
-      placed.push({ el, x, y: y + r + 5, width, index: bodies.length - 1 });
+      placed.push({ el, x, y: y + r + 5, width, key:f.data.key, index: bodies.length - 1 });
       if (amount) amount.style.color = row ? VERDICT_COLOR[row.verdict] : !diff ? "" : good ? "#91f4cc" : "#ffb4ab";
     });
     // Keep the transform locked to the projected body. Fade only the less
@@ -309,7 +317,9 @@ export function LabelTracker({
           Math.hypot(Math.max(0, Math.abs(b.x - t.x) - half),
             Math.max(0, Math.abs(b.y - mid) - TAG_HEIGHT/2)) < b.r + gap);
       if (!blocked) visible.push(t);
-      const target = blocked ? 0 : 1;
+      const key = t.key;
+      const target = path.active ? (key && ["card","savings","retirement","checking"].includes(key) ? 1 : .1)
+        : blocked ? 0 : 1;
       const opacity = old + (target - old) * (1 - Math.exp(-delta * 12));
       visibility.current.set(t.el, opacity);
       t.el.style.opacity = (opacity * a).toFixed(3);
