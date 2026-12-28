@@ -54,6 +54,8 @@ import FlatPlanets, { hasWebGL } from "./FlatPlanets";
 import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
 import TrackRecordPanel from "./TrackRecordPanel";
 import VaultPanel from "./VaultPanel";
+import { PhysicsEffects } from "./PhysicsEffects";
+import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
 import { SampleImport } from "./SampleImport";
@@ -1536,6 +1538,9 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
   const directRef = useRef<(topic: DirectorTopic) => boolean>(()=>false);
+  const [physicsOpen, setPhysicsOpen] = useState(false);
+  const [haze, setHaze] = useState(false);
+  const [realView, setRealView] = useState(false);
   const [steps, setSteps] = useState<SceneStep[] | null>(null);
   const directorPosition = useRef({ month:0, focus:-1 });
   const previewRef = useRef<(move: Move) => string>(() => "Still loading. Try again.");
@@ -1581,7 +1586,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [incoming, setIncoming] = useState(false); // a meteor is on its way
   const { overlay, crashed } = useOverlay(realData, scenario, crash);
   const trialData = useMemo(() => trial && realData ? experiment(realData, trial) : null, [realData, trial]);
-  const activeData = trialData ?? overlay?.projection ?? realData;
+  const nominalData = trialData ?? overlay?.projection ?? realData;
+  const activeData = useMemo(() => nominalData && realView ? inTodaysDollars(nominalData) : nominalData, [nominalData,realView]);
   const scene = useMemo(
     // a scenario overlay is sized against the real projection, so normal planets
     // keep their size and only the changed category balloons
@@ -1864,7 +1870,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     };
   });
   const endDirector = () => {
-    stopFlight(); setSteps(null); setCrash(null); setScenario(null);
+    stopFlight(); setSteps(null); setCrash(null); setScenario(null); setRealView(false);
     setFocus(directorPosition.current.focus); scrub.set(directorPosition.current.month);
   };
   useEffect(() => {
@@ -1938,6 +1944,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             track={track}
             rewind={rewind}
           />
+          <PhysicsEffects fluids={fluids} scrub={scrub} conductor={conductor} haze={haze} crash={!!crash} />
           <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
           {!track && !overlay && !trial && realData && (
@@ -2022,7 +2029,10 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         else if (action.kind==="income-loss") {
           const example = {kind:"paycheck",amount:0,at:0} as const;
           setCrash(example); scrub.set(runCrash(realData,example).end);
-        } else scrub.set(Math.min(realData.horizon,action.month));
+        } else {
+          if (action.kind==="purchasing-power") setRealView(true);
+          scrub.set(Math.min(realData.horizon,action.month));
+        }
       }} />}
       {webgl && !inGraph && scene && !track && (
         <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
@@ -2166,6 +2176,21 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           onClose={() => setTool(null)}
         />
       )}
+      {!inGraph && !steps && !trial && <>
+        <button type="button" onClick={()=>setPhysicsOpen(open=>!open)} aria-expanded={physicsOpen}
+          className="absolute bottom-4 right-[7rem] z-10 rounded px-2 py-1 text-xs text-white/80 hover:underline">What am I seeing?</button>
+        {physicsOpen && <aside className="absolute bottom-12 right-4 z-20 max-h-[65dvh] w-[min(91vw,21rem)] overflow-auto rounded-2xl border border-white/20 bg-slate-950 p-4 text-sm text-white">
+          <p>Planet volume represents dollars, with a minimum visible size. Orbit distance is priority within a system. Spin is visual.</p>
+          <p className="my-2 text-white/80">A brief ripple marks a saved plan or a crash. It leaves other balances unchanged.</p>
+          <label className="block"><input type="checkbox" checked={haze} onChange={e=>setHaze(e.target.checked)} /> Show forecast range</label>
+          <label className="mt-2 block"><input type="checkbox" checked={realView} onChange={e=>setRealView(e.target.checked)} /> Inflation pull · today’s dollars</label>
+          {realView && <label className="mt-2 block">Years at 3% illustrative inflation
+            <input type="range" min="0" max="10" step={1/12} defaultValue={scrub.k/12}
+              className="w-full" onChange={e=>scrub.set(Number(e.currentTarget.value)*12)} />
+          </label>}
+        </aside>}
+      </>}
+      {realView && <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/90 px-3 text-xs text-cyan-200">Today’s dollars · 3% example</div>}
       <PrivacyDialog onVault={() => { changeView("solar"); openTool("vault"); }} />
       <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
       {realData && scene && (
