@@ -1743,8 +1743,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             <FocusRing fluids={fluids} projection={realData} scrub={scrub} conductor={conductor} />
           )}
           {(incoming || crash) && <Meteor key={incoming ? "in" : "hit"} landed={!incoming} fluids={fluids} target="checking" conductor={conductor} />}
-          <LabelTracker fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
           <PanelShift open={!inGraph && (tool !== null || panelOpen)} />
+          <LabelTracker fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
           <Tank conductor={conductor} scene={scene} />
           <SolarSystem conductor={conductor} count={fluids.length} />
           <OverlapUpdater fluids={fluids} overlap={overlap} />

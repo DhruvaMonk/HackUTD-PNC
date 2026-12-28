@@ -261,22 +261,26 @@ export function LabelTracker({
   rewind: Scrub;
 }) {
   const v = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera, size }) => {
+  const visibility = useRef(new WeakMap<HTMLElement, number>());
+  useFrame(({ camera, size }, delta) => {
     const a = arrived(conductor);
-    const placed: { el: HTMLElement; x: number; y: number }[] = [];
+    const placed: { el: HTMLElement; x: number; y: number; width: number; index: number }[] = [];
     const bodies: { x: number; y: number; r: number }[] = [{ x: size.width/2, y: size.height/2, r: 26 }];
     fluids.forEach((f, i) => {
       const el = tags.current[i];
       if (!el) return;
-      el.style.opacity = f.data ? String(a) : "0";
-      if (!f.data || a === 0) return;
+      if (!f.data || a === 0) {
+        el.style.opacity = "0";
+        visibility.current.delete(el);
+        return;
+      }
       v.set(f.sim.orbitX, f.sim.orbitY, f.sim.orbitZ).project(camera);
       const x = (v.x * 0.5 + 0.5) * size.width;
       const y = (-v.y * 0.5 + 0.5) * size.height;
       // sit just under the planet, whatever the zoom
       const r = (f.sim.ballRadius * size.height) / (2 * Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.position.length());
       bodies.push({ x, y, r });
-      placed.push({ el, x: THREE.MathUtils.clamp(x, 76, size.width - 76), y: y + r + 4 });
+
       const amount = el.lastElementChild as HTMLElement | null;
       const row = track?.rows.find((r) => r.key === f.data!.key);
       // in the track record, say the guess out loud too: small gaps are hard to see
@@ -287,23 +291,30 @@ export function LabelTracker({
       const change = scrub.k > 0 ? "  " + (diff > 0 ? "+" : diff < 0 ? "−" : "") + formatUSD(Math.abs(diff)) : "";
       const text = now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : formatUSD(value) + change;
       if (amount && amount.textContent !== text) amount.textContent = text;
+      const width = Math.max(f.data.label.length * 7.5, text.length * 7) + 10;
+      placed.push({ el, x, y: y + r + 5, width, index: bodies.length - 1 });
       if (amount) amount.style.color = row ? VERDICT_COLOR[row.verdict] : !diff ? "" : good ? "#91f4cc" : "#ffb4ab";
     });
-    // when two planets pass each other, the lower name slides down instead of printing over the other
-    placed.sort((p, q) => p.y - q.y);
-    placed.forEach((t, i) => {
-      const start = t.y;
-      for (const offset of [0, -TAG_HEIGHT * 2, TAG_HEIGHT, -TAG_HEIGHT * 3, TAG_HEIGHT * 2, -TAG_HEIGHT * 4]) {
-        const y = start + offset;
-        if (y < 140 || y > size.height - 240) continue;
-        if (placed.slice(0, i).some(o => Math.abs(o.x - t.x) < 140 && Math.abs(y - o.y) < TAG_HEIGHT)) continue;
-        if (bodies.some(b => Math.abs(b.x - t.x) < 55 + b.r && Math.abs(b.y - y - TAG_HEIGHT/2) < b.r + TAG_HEIGHT/2)) continue;
-        t.y = y;
-        break;
-      }
-      t.y = Math.min(t.y, Math.max(145, size.height - 233));
-      t.el.style.transform = `translate(-50%, 0) translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px)`;
-    });
+    // Keep the transform locked to the projected body. Fade only the less
+    // important tag on a close pass, never swap their ordering by screen Y.
+    const visible: typeof placed = [];
+    for (const t of placed) {
+      const mid = t.y + TAG_HEIGHT / 2;
+      const half = t.width / 2;
+      const old = visibility.current.get(t.el) ?? 0;
+      const gap = old > 0.5 ? 1 : 6;
+      const blocked = t.x < half || t.x > size.width - half || t.y > size.height - 224 ||
+        visible.some(o => Math.abs(o.x - t.x) < half + o.width/2 + gap && Math.abs(o.y - t.y) < TAG_HEIGHT + gap) ||
+        bodies.some((b, i) => i !== t.index &&
+          Math.hypot(Math.max(0, Math.abs(b.x - t.x) - half),
+            Math.max(0, Math.abs(b.y - mid) - TAG_HEIGHT/2)) < b.r + gap);
+      if (!blocked) visible.push(t);
+      const target = blocked ? 0 : 1;
+      const opacity = old + (target - old) * (1 - Math.exp(-delta * 12));
+      visibility.current.set(t.el, opacity);
+      t.el.style.opacity = (opacity * a).toFixed(3);
+      t.el.style.transform = `translate3d(${t.x.toFixed(2)}px, ${t.y.toFixed(2)}px, 0) translateX(-50%)`;
+    }
   });
   return null;
 }
