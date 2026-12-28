@@ -11,6 +11,7 @@ export function PhysicsEffects({ fluids, scrub, conductor, haze, crash }: {
   fluids: FluidEntry[]; scrub: Scrub; conductor: ViewTransition; haze: boolean; crash: boolean;
 }) {
   const halos = useRef<(THREE.Mesh | null)[]>([]);
+  const debtWell = useRef<THREE.Mesh>(null);
   const wave = useRef<THREE.Mesh>(null);
   const recent = useRef<{key:string; age:number} | null>(null);
   useEffect(() => {
@@ -40,6 +41,17 @@ export function PhysicsEffects({ fluids, scrub, conductor, haze, crash }: {
       mesh.quaternion.copy(camera.quaternion);
       (mesh.material as THREE.MeshBasicMaterial).opacity=Math.min(.28,.10+width);
     });
+    const card = fluids.find(f=>f.data?.key==="card");
+    const peak = card?.data ? card.data.shownAt(scrub.k) - card.data.shownAt(Math.max(0,scrub.k-1)) : 0;
+    const well = debtWell.current;
+    if (well) {
+      well.visible = galaxy && !!card && peak > .5;
+      if (well.visible && card) {
+        well.position.set(card.sim.orbitX,card.sim.orbitY,card.sim.orbitZ);
+        well.quaternion.copy(camera.quaternion);
+        well.scale.setScalar(card.sim.ballRadius * Math.min(.7,.22+peak/1000));
+      }
+    }
     const ripple=recent.current;
     if (!wave.current) return;
     const target=ripple && fluids.find(f=>f.data?.key===ripple.key)?.sim;
@@ -59,6 +71,10 @@ export function PhysicsEffects({ fluids, scrub, conductor, haze, crash }: {
       <ringGeometry args={[.78,1,64]} />
       <meshBasicMaterial color={f.color} transparent depthWrite={false} side={THREE.DoubleSide} />
     </mesh>)}
+    <mesh ref={debtWell} visible={false}>
+      <circleGeometry args={[1,48]} />
+      <meshBasicMaterial color="#0a0717" transparent opacity={.75} depthTest={false} depthWrite={false} />
+    </mesh>
     <mesh ref={wave} visible={false}>
       <ringGeometry args={[.97,1,64]} />
       <meshBasicMaterial color="#bce9ff" transparent depthWrite={false} side={THREE.DoubleSide} />

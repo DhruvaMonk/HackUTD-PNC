@@ -2191,7 +2191,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           className="absolute bottom-4 right-[7rem] z-10 rounded px-2 py-1 text-xs text-white/80 hover:underline">What am I seeing?</button>
         {physicsOpen && <aside className="absolute bottom-12 right-4 z-20 max-h-[65dvh] w-[min(91vw,21rem)] overflow-auto rounded-2xl border border-white/20 bg-slate-950 p-4 text-sm text-white">
           <p>Planet volume represents dollars, with a minimum visible size. Orbit distance is priority within a system. Spin is visual.</p>
-          <p className="my-2 text-white/80">A brief ripple marks a saved plan or a crash. It leaves other balances unchanged.</p>
+          <p className="my-2 text-white/80">A ripple marks a saved plan or a crash. The card’s dark center grows when the projected balance rises faster.</p>
           <label className="block"><input type="checkbox" checked={haze} onChange={e=>setHaze(e.target.checked)} /> Show forecast range</label>
           <label className="mt-2 block"><input type="checkbox" checked={realView} onChange={e=>setRealView(e.target.checked)} /> Inflation pull · today’s dollars</label>
           {realView && <label className="mt-2 block">Years at 3% illustrative inflation
