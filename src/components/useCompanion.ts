@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
+import { DirectorTopic, sceneQuestion } from "@/lib/director";
 import { routeMove, type Move } from "@/lib/galaxy";
 import { explicitUpdate } from "@/lib/chat/explicit";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
@@ -62,6 +63,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 /** What Pluto can do to the scene besides talk: conjure a what-if, or reorder the orbits. */
 export type SceneActions = {
+  direct: (topic: DirectorTopic) => boolean;
   preview: (move: Move) => string;
   months: () => string[];
   persona: PersonaId;
@@ -225,6 +227,20 @@ export function useCompanion(actions: SceneActions): Companion {
         commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
         setBusy("thinking");
 
+        let topic = sceneQuestion(t);
+        if (!topic && /^show me\b/i.test(t)) {
+          try {
+            const r = await post<{ topic: unknown }>("/api/director", {question:t.slice(0,500)});
+            const parsed = DirectorTopic.safeParse(r.topic);
+            if (parsed.success) topic = parsed.data;
+          } catch { /* normal chat still works */ }
+        }
+        if (topic && scene.current.direct(topic)) {
+          const cur = latest.current;
+          commit({...cur, messages:[...cur.messages,{role:"assistant",content:"I’ll show you in the galaxy."}]});
+          setBusy("idle");
+          return;
+        }
         const move = routeMove(t);
         if (move) {
           const reply = typeof move === "string" ? move : scene.current.preview(move);

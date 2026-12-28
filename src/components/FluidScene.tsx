@@ -54,6 +54,8 @@ import FlatPlanets, { hasWebGL } from "./FlatPlanets";
 import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
 import TrackRecordPanel from "./TrackRecordPanel";
 import VaultPanel from "./VaultPanel";
+import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
+import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
 import { SampleImport } from "./SampleImport";
 import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
@@ -1533,6 +1535,9 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
+  const directRef = useRef<(topic: DirectorTopic) => boolean>(()=>false);
+  const [steps, setSteps] = useState<SceneStep[] | null>(null);
+  const directorPosition = useRef({ month:0, focus:-1 });
   const previewRef = useRef<(move: Move) => string>(() => "Still loading. Try again.");
   const monthsRef = useRef<string[]>([]);
   const scenarioRef = useRef<(s: Scenario) => void>(() => {});
@@ -1540,6 +1545,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const sceneActions = useMemo(
     () => ({
       persona,
+      direct: (topic: DirectorTopic) => directRef.current(topic),
       preview: (move: Move) => previewRef.current(move),
       months: () => monthsRef.current,
       onScenario: (s: Scenario) => scenarioRef.current(s),
@@ -1857,7 +1863,37 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       return "Preview only. Review the balances before confirming.";
     };
   });
+  const endDirector = () => {
+    stopFlight(); setSteps(null); setCrash(null); setScenario(null);
+    setFocus(directorPosition.current.focus); scrub.set(directorPosition.current.month);
+  };
+  useEffect(() => {
+    directRef.current = topic => {
+      if (!realData || overlay || trial || steps) return false;
+      const result = runCrash(realData,{kind:"paycheck",amount:0,at:0});
+      const savings = realData.categories.find(c=>c.key==="savings")?.history.at(-1) ?? 0;
+      const changed = realData.categories.filter(c=>c.key!=="income").sort((a,b)=>
+        Math.abs((b.forecast[11]?.value ?? 0)-(b.history.at(-1) ?? 0))-
+        Math.abs((a.forecast[11]?.value ?? 0)-(a.history.at(-1) ?? 0)))[0];
+      const next: SceneStep[] = topic==="income-loss" ? [
+        {move:{kind:"focus",category:"checking"},caption:"Checking and savings cover bills when income stops."},
+        {move:{kind:"income-loss"},caption:"First uncovered month: "+(result.runsOut ?? "none in this forecast")+"."},
+      ] : topic==="inflation" ? [
+        {move:{kind:"focus",category:"savings"},caption:"Savings today: "+formatUSD(savings)+"."},
+        {move:{kind:"purchasing-power",month:12},caption:"At an illustrative 3% inflation rate, the same savings buys about "+formatUSD(savings/1.03)+" in today's dollars after one year."},
+      ] : [
+        {move:{kind:"month",month:12},caption:"Comparing today's balances with the 12-month projection."},
+        {move:{kind:"focus",category:changed?.key ?? "checking"},caption:(changed?.label ?? "Checking")+" has the largest dollar change in this view."},
+      ];
+      if (!DirectorSequence.safeParse(next.map(s=>s.move)).success) return false;
+      directorPosition.current = {month:scrub.get(),focus};
+      stopFlight(); setPanelOpen(false); setTool(null); setChatOpen(false);
+      setView("solar"); setFocus(-1); scrub.set(0); setSteps(next);
+      return true;
+    };
+  });
   const toggleChat = () => {
+    if (steps) endDirector();
     setTrial(null); setFocus(-1);
     if (tool === "change" || tool === "health") { exitScenario(); setTool(null); }
     const next = !chatOpen;
@@ -1978,9 +2014,19 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
 
       <PageFrame />
+      {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
+        const parsed = DirectorMove.safeParse(move);
+        if (!parsed.success || !realData) return;
+        const action = parsed.data;
+        if (action.kind==="focus") setFocus(systemOf(action.category));
+        else if (action.kind==="income-loss") {
+          const example = {kind:"paycheck",amount:0,at:0} as const;
+          setCrash(example); scrub.set(runCrash(realData,example).end);
+        } else scrub.set(Math.min(realData.horizon,action.month));
+      }} />}
       {webgl && !inGraph && scene && !track && (
         <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
-          hidden={!!tool || panelOpen || chatOpen || !!overlay || !!trial} />
+          hidden={!!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
       )}
       {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
         <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
@@ -1995,7 +2041,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           setTrial(null); scrub.set(0);
         }}
         scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
-      {realData && activeData && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
+      {realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
         (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
         <Overview base={realData} view={activeData} page={tool}
           open={openTool}
@@ -2160,7 +2206,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         companion={companion}
         onClose={() => setChatOpen(false)}
       />
-      {overlay && tool !== "change" && (
+      {overlay && !steps && tool !== "change" && (
         <ScenarioBanner
           label={overlay.label}
           delta={overlay.delta}
