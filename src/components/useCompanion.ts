@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
 import { StoredProfile } from "@/lib/agents/chat-schemas";
-import { explicitSoftFacts, onboardingComplete, openingMessages, preferenceReply, reconcileTurn, RelayPatch } from "@/lib/chat/relay";
+import { explicitSoftFacts, onboardingComplete, onboardingReadiness, openingMessages, preferenceReply, reconcileTurn, RelayPatch, ONBOARDING_INVITE, ONBOARDING_LATER, ONBOARDING_QUESTION } from "@/lib/chat/relay";
 import { DirectorTopic } from "@/lib/director";
 import { routeMove, type Move } from "@/lib/galaxy";
 import { explicitUpdate } from "@/lib/chat/explicit";
@@ -24,9 +24,10 @@ const STORAGE_KEY = "finance-companion-v1";
 type Stored = {
   profile: Profile; messages: ChatMessage[]; brief: ChatBrief | null;
   onboardingTurns: number; hasCompletedOnboarding: boolean;
+  onboardingStage: "ask" | "active" | "later";
 };
 
-const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null, onboardingTurns:0, hasCompletedOnboarding:false });
+const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null, onboardingTurns:0, hasCompletedOnboarding:false, onboardingStage:"ask" });
 
 /** What Pluto knows lives in this browser only (the server keeps nothing). */
 function load(): Stored {
@@ -39,6 +40,7 @@ function load(): Stored {
     const turns = Number.isInteger(s.onboardingTurns) ? Math.max(0, Math.min(4,s.onboardingTurns!)) : Math.min(4,acceptedTurns);
     return {
       onboardingTurns: turns,
+      onboardingStage: s.onboardingStage === "active" || s.onboardingStage === "later" ? s.onboardingStage : turns>0 ? "active" : "ask",
       hasCompletedOnboarding: onboardingComplete(s.hasCompletedOnboarding === true,turns,s.profile),
       profile: { ...emptyProfile(), ...s.profile },
       messages: Array.isArray(s.messages) ? s.messages : [],
@@ -197,12 +199,14 @@ export function useCompanion(actions: SceneActions): Companion {
     greeted.current = true;
     setBusy("thinking");
     setError(null);
-    const lines = openingMessages(!latest.current.hasCompletedOnboarding && latest.current.onboardingTurns === 0);
+    const current = latest.current;
+    const first = !current.hasCompletedOnboarding && current.onboardingStage === "ask";
+    const lines = first && current.messages.at(-1)?.content === ONBOARDING_INVITE ? [] : openingMessages(first);
     try {
       for (const line of lines) {
         const current = latest.current;
         commit({...current,messages:[...current.messages,line]});
-        if (lines.length > 1 && line === lines[0]) await new Promise(resolve=>setTimeout(resolve,650));
+        if (lines.length > 1 && line === lines[0]) await new Promise(resolve=>setTimeout(resolve,1300));
       }
     } finally {
       opening.current = false;
@@ -220,12 +224,21 @@ export function useCompanion(actions: SceneActions): Companion {
       setNotice(redactionNotice(removed));
       try {
         const previous = latest.current;
-        const firstTime = !previous.hasCompletedOnboarding;
+        const awaiting = !previous.hasCompletedOnboarding && previous.onboardingStage === "ask";
+        const deferred = !previous.hasCompletedOnboarding && previous.onboardingStage === "later";
+        const readiness = awaiting || deferred ? onboardingReadiness(t,deferred) : null;
+        if (readiness) {
+          commit({...previous,onboardingStage:readiness === "ready" ? "active" : "later",
+            messages:[...previous.messages,{role:"user",content:t},
+              {role:"assistant",content:readiness === "ready" ? ONBOARDING_QUESTION : ONBOARDING_LATER}]});
+          return;
+        }
+        const firstTime = !previous.hasCompletedOnboarding && previous.onboardingStage === "active";
         const facts = explicitSoftFacts(t);
         const profile = facts.length ? mergeProfile(previous.profile,{newFacts:facts}) : previous.profile;
-        const turns = Math.min(4,previous.onboardingTurns+1);
+        const turns = firstTime ? Math.min(4,previous.onboardingTurns+1) : previous.onboardingTurns;
         const turn = reconcileTurn(previous.profile,profile,t);
-        commit({...previous, profile, onboardingTurns:turns,
+        commit({...previous, profile, onboardingTurns:turns, onboardingStage:awaiting ? "later" : previous.onboardingStage,
           hasCompletedOnboarding:onboardingComplete(previous.hasCompletedOnboarding,turns,profile),
           messages:[...previous.messages,{role:"user",content:t}]});
         setBusy("thinking");

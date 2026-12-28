@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { sfxReceive, sfxSend } from "@/lib/sfx";
+import { ONBOARDING_HELLO, ONBOARDING_INVITE, ONBOARDING_QUESTION, ONBOARDING_LATER } from "@/lib/chat/relay";
 import { Typewriter, stripWakeWord } from "./FinanceUI";
 import { PlansAndGuide } from "./PlansAndGuide";
 import { Divider } from "./Ornaments";
@@ -61,7 +62,15 @@ export default function ChatPanel({
   const [showLearned, setShowLearned] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   // messages already in the log when the app opened were read before; new ones type out
-  const [restored] = useState(messages.length);
+  const [restored] = useState(() => new Set(messages));
+  const [completedOnboardingMessage, setCompletedOnboardingMessage] = useState<(typeof messages)[number]>();
+  const newest = messages.at(-1);
+  const scripted = (text: string) => text===ONBOARDING_INVITE || text===ONBOARDING_QUESTION || text===ONBOARDING_LATER;
+  const finishScriptedMessage = (message: (typeof messages)[number]) => {
+    setCompletedOnboardingMessage(current=>current===message ? current : message);
+    end.current?.scrollIntoView({block:"end",behavior:"smooth"});
+  };
+  const typingOnboarding = !!newest && scripted(newest.content) && !restored.has(newest) && completedOnboardingMessage!==newest;
   const seen = useRef(messages.length);
 
   useEffect(() => {
@@ -86,7 +95,7 @@ export default function ChatPanel({
     // "Pluto, ..." is fine to say; the wake word is not part of the message
     const t = stripWakeWord(draft).trim();
     // Enter must obey the same rule as the Send button: one turn at a time
-    if (!t || busy !== "idle") return;
+    if (!t || busy !== "idle" || typingOnboarding) return;
     setDraft("");
     sfxSend();
     companion.send(t);
@@ -245,8 +254,10 @@ export default function ChatPanel({
                   : "rounded-bl-md border border-white/10 bg-white/[0.07] text-white/90")
               }
             >
-              {m.role === "assistant" && i >= restored ? (
-                <Typewriter key={m.content} text={m.content} />
+              {m.role === "assistant" && !restored.has(m) && m.content!==ONBOARDING_HELLO ? (
+                <Typewriter key={m.content} text={m.content}
+                  intervalMs={scripted(m.content) ? 18 : undefined}
+                  onComplete={newest===m && scripted(m.content) ? () => finishScriptedMessage(m) : undefined} />
               ) : (
                 m.content
               )}
@@ -315,7 +326,7 @@ export default function ChatPanel({
         />
         <button
           type="submit"
-          disabled={!draft.trim() || busy !== "idle"}
+          disabled={!draft.trim() || busy !== "idle" || typingOnboarding}
           aria-label="Send"
           className={
             "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/90 text-[#0b1226] " +

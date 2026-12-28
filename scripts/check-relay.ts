@@ -1,11 +1,15 @@
 ﻿import assert from "node:assert/strict";
 import { emptyProfile, mergeProfile } from "../src/lib/chat/profile";
-import { explicitSoftFacts, onboardingComplete, openingMessages, preferenceReply, reconcileTurn, RelayPatch } from "../src/lib/chat/relay";
+import { explicitSoftFacts, onboardingComplete, onboardingReadiness, openingMessages, preferenceReply, reconcileTurn, RelayPatch } from "../src/lib/chat/relay";
 import { parseResponseVerdict } from "../src/lib/nemotron/guard";
 
 const first = emptyProfile();
 assert.equal(openingMessages(true).length,2);
-assert.match(openingMessages(true)[1].content,/When extra money/);
+assert.match(openingMessages(true)[1].content,/let me know when you're ready/i);
+assert.equal(onboardingReadiness("Okay!", false),"ready");
+assert.equal(onboardingReadiness("No thanks.", false),"later");
+assert.equal(onboardingReadiness("ok", true),null);
+assert.equal(onboardingReadiness("I'm ready now", true),"ready");
 assert.match(openingMessages(false)[0].content,/help today/);
 assert.equal(onboardingComplete(false,3,first),false);
 assert.equal(onboardingComplete(false,4,first),true);

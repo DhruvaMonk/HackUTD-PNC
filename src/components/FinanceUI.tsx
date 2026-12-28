@@ -503,7 +503,9 @@ const prefersReducedMotion = () =>
  */
 // NOTE: give this a `key={text}` at the call site, so a new text remounts it and
 // re-runs the animation from the start.
-export function Typewriter({ text, className }: { text: string; className?: string }) {
+export function Typewriter({ text, className, intervalMs = 46, onComplete }: {
+  text: string; className?: string; intervalMs?: number; onComplete?: () => void;
+}) {
   const animate = !typed.has(text) && !prefersReducedMotion();
   const [len, setLen] = useState(animate ? 0 : text.length);
 
@@ -518,9 +520,11 @@ export function Typewriter({ text, className }: { text: string; className?: stri
         }
         return n + 1;
       });
-    }, 46);
+    }, intervalMs);
     return () => window.clearInterval(id);
-  }, [text, animate]);
+  }, [text, animate, intervalMs]);
+
+  useEffect(() => { if (len >= text.length) onComplete?.(); }, [len, text.length, onComplete]);
 
   return <span className={className}>{text.slice(0, len)}</span>;
 }

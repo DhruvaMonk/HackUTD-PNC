@@ -84,10 +84,24 @@ export function onboardingComplete(previous:boolean, turns:number, profile:Profi
   return !!(patch.moneyPersonality && patch.spendingTriggers && (patch.lifeContext || patch.primaryGoal));
 }
 
+export const ONBOARDING_HELLO = "Hi, I'm Pluto! I'd love to get to know you a bit so I can personalize your universe.";
+export const ONBOARDING_INVITE = "No stress and no spreadsheets. Just a few questions about what matters to you. Is that okay? Let me know when you're ready.";
+export const ONBOARDING_QUESTION = "When extra money hits your account, do you usually save it, pay something off, or enjoy a little of it?";
+export const ONBOARDING_LATER = "Of course. I'll save the questions for whenever you're ready. What would you like to work on today?";
+
+export function onboardingReadiness(text: string, deferred: boolean) {
+  const answer = text.trim().toLowerCase().replaceAll("’", "'").replace(/[.!?]+$/, "");
+  if (/^(?:i(?:'m| am) ready(?: now)?|(?:start|resume|continue) (?:the )?(?:onboarding|questions))$/.test(answer)) return "ready";
+  if (deferred) return null;
+  if (/^(?:ok(?:ay)?(?:[, ]+i(?:'m| am) ready)?|yes(?: please)?|yeah|yep|sure|ready|go ahead|sounds good|let's (?:go|do it)|i'm okay with that)$/.test(answer)) return "ready";
+  if (/^(?:no(?: thanks)?|nope|not (?:right )?now|not ready(?: yet)?|i'm not ready(?: yet)?|later|maybe later|skip(?: for now)?)$/.test(answer)) return "later";
+  return null;
+}
+
 export function openingMessages(first:boolean): ChatMessage[] {
   const lines = first ? [
-    "Hi, I'm Pluto! I'd love to get to know you a bit so I can personalize your universe.",
-    "No stress and no spreadsheets—just quick questions so I know what actually matters to you. When extra money hits your account, do you usually save it, pay something off, or enjoy a little of it?",
+    ONBOARDING_HELLO,
+    ONBOARDING_INVITE,
   ] : ["Hi, it's Pluto. How can I help today? You can tell me about what's going on in your life or finances, or just ask a general question."];
   return lines.map(content=>({role:"assistant",content}));
 }
