@@ -33,7 +33,7 @@ export function GalaxyNav({ labels, focus, onFocus, hidden }: {
     <nav aria-label="Explore the galaxy">
       {SYSTEMS.map((s,i) => <button key={s.name} ref={el => { labels.current[i] = el; }}
         style={{ color:s.color, opacity:0 }} className="absolute left-0 top-0 z-[5] rounded-full bg-[#060b1a]/75 px-2 py-1 text-sm hover:underline"
-        onClick={() => onFocus(i)} aria-label={"Zoom into " + s.name}>{s.name} ↗</button>)}
+        onClick={() => onFocus(i)} aria-label={"Zoom into " + s.name}>{s.name}</button>)}
     </nav>
   ) : (
     <section className="absolute left-1/2 top-[4.6rem] z-10 w-[min(96vw,39rem)] -translate-x-1/2 text-center text-white">
