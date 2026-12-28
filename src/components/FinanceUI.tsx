@@ -150,7 +150,7 @@ export function InsightLine({ projection, scrub, show }: { projection: Projectio
     <p
       role="status"
       className={
-        "max-w-full rounded-full px-4 py-1 text-center text-sm leading-snug text-white tabular-nums lining-nums " +
+        "max-w-full rounded-full px-4 py-1 text-center text-sm max-sm:hidden leading-snug text-white tabular-nums lining-nums " +
         GLASS +
         " " +
         materialize(show && !!insight)
