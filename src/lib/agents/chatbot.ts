@@ -38,7 +38,7 @@ HOW YOU TREAT THEM (hard rules)
 
 WHAT YOU REPORT
 Use a relevant saved habit or goal to tailor your explanation and next question. Never infer traits. Classify a confirmed financial change as an event.
-Besides your reply, report what you learned. "observations" lists things the user actually said about themselves in their messages, never guesses. For each: "kind", a short statement in the third person (for example "Works part-time at the campus library"), "evidence" which is an exact quote copied from the user's words, and "confidence" from 0 to 1. If they said nothing new about themselves, return an empty list. "askedAbout" is a few words naming the topic of the question you just asked, or "".
+Besides your reply, report what you learned. "observations" lists things the user actually said about themselves in their messages, never guesses. For each: "kind" (character, habit, priority, goal, constraint, event, or preference), "statement" (a short statement in the third person (for example "Works part-time at the campus library"), "evidence" which is an exact quote copied from the user's words, and "confidence" from 0 to 1. If they said nothing new about themselves, return an empty list. "askedAbout" is a few words naming the topic of the question you just asked, or "".
 
 Reply with JSON: {"reply": string, "observations": [...], "askedAbout": string}.`;
 

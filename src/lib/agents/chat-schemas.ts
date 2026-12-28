@@ -29,7 +29,13 @@ export const ChatTurn = z.object({
   reply: z.string().min(1).max(1500),
   // Limits on model output are generous on purpose, and code trims to the real caps:
   // a verbose answer must never be able to fail a whole call (it did, twice, in testing).
-  observations: z.array(ObservationSchema).max(12).default([]),
+  observations: z.preprocess(value => {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 12).flatMap(item => {
+      const parsed = ObservationSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
+  }, z.array(ObservationSchema)),
   /** A few words naming the topic of the question just asked, or "". */
   askedAbout: z.string().max(120).default(""),
 });
