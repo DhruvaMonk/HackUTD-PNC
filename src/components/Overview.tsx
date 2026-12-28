@@ -32,7 +32,7 @@ export function Overview({ localOnly, base, view, page, open, lose, preview, sav
     preview(next, bounded);
   };
   if (!page) return (
-    <section className="absolute top-[4.6rem] left-1/2 z-10 w-[min(96vw,43rem)] -translate-x-1/2 text-center text-white">
+    <section className="absolute top-[4.6rem] max-sm:top-[6rem] left-1/2 z-10 w-[min(96vw,43rem)] -translate-x-1/2 text-center text-white">
       <p className="text-[0.98rem] font-medium drop-shadow-md">{stats.sentence}</p>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         <button className={button} onClick={() => open("health")}>Am I okay?</button>

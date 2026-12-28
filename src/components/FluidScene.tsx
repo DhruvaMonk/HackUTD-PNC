@@ -58,6 +58,7 @@ import { PhysicsEffects } from "./PhysicsEffects";
 import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
+import { PlansAndGuide } from "./PlansAndGuide";
 import { ManualUniverse } from "./ManualUniverse";
 import { manualProjection } from "@/lib/manual-projection";
 import { SampleImport } from "./SampleImport";
@@ -1158,7 +1159,7 @@ function ViewTabs({
     refs.current[next]?.focus();
   };
   return (
-    <div className="rise pointer-events-none absolute inset-x-0 top-5 flex items-center justify-center gap-3 px-8">
+    <div className="rise pointer-events-none absolute inset-x-0 top-5 max-sm:top-[2.45rem] flex items-center justify-center gap-3 px-8">
       <Flourish side="left" />
       <div
         role="tablist"
@@ -1401,7 +1402,7 @@ function FluidDock({
   const canOpen = inGraph || finance;
   const canAdd = inGraph && !finance;
   if (!inGraph) return (
-    <select className="absolute right-4 top-5 z-10 max-w-[29vw] rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
+    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:right-2 max-sm:top-[2.7rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
       aria-label="Find account" value="" onChange={e => onSelect(Number(e.target.value))}>
       <option value="" disabled>Find account</option>
       {SYSTEMS.map(system => (
@@ -1859,7 +1860,13 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const focusId = panelOpen && inGraph && selected.data ? selected.id : null;
   const closePanel = () => setPanelOpen(false);
   // Pluto: the overseer briefs it each time the window opens
-  const [webgl] = useState(hasWebGL);
+  const [webgl, setWebgl] = useState(() => window.innerWidth >= 640 && hasWebGL());
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 640px)");
+    const update = () => setWebgl(wide.matches && hasWebGL());
+    wide.addEventListener("change",update);
+    return () => wide.removeEventListener("change",update);
+  },[]);
   const systemLabels = useRef<(HTMLButtonElement | null)[]>([]);
   const tags = useRef<(HTMLDivElement | null)[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
@@ -1920,7 +1927,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#070b17] font-serif">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#070b17] font-serif">
       <div className="fade-in absolute inset-0">
         {!webgl ? (
           <FlatPlanets fluids={fluids} scrub={scrub} rewind={rewind} track={track} onReady={onReady} />
@@ -2074,7 +2081,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       <ViewTabs view={view} onChange={changeView} />
 
       {/* which made-up person this is, always labelled as made up */}
-      <div className="rise absolute left-1/2 top-0.5 z-10 flex -translate-x-1/2 select-none items-center gap-2 whitespace-nowrap font-sans text-[0.7rem] text-white/60">
+      <div className="rise absolute left-1/2 top-0.5 z-10 flex -translate-x-1/2 select-none items-center gap-2 whitespace-nowrap font-sans max-sm:w-full max-sm:flex-wrap max-sm:justify-center max-sm:gap-x-2 max-sm:gap-y-0 text-[0.7rem] text-white/60">
         {(["tristan", "yuva"] as PersonaId[]).map((id) => (
           <button
             key={id}
@@ -2201,6 +2208,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         </aside>}
       </>}
       {realView && <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/90 px-3 text-xs text-cyan-200">Today’s dollars · 3% example</div>}
+      {!inGraph && !manual && <PlansAndGuide plans={companion.profile.adjustments} remove={companion.forgetPlan} />}
       <PrivacyDialog onVault={() => { changeView("solar"); openTool("vault"); }} />
       <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
       {realData && scene && (
