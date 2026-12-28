@@ -140,7 +140,7 @@ export async function integrate(input: {
   futureMonths: string[];
   today: string;
 }): Promise<IntegrateResult> {
-  const userTexts = userTextsOf(input.messages);
+  const userTexts = userTextsOf(input.messages).slice(-1);
   // Pluto's observations were already checked, but this endpoint takes them from the
   // client, so check again against the user's words.
   const observations = verifyObservations(input.observations, userTexts);
@@ -168,17 +168,30 @@ export async function integrate(input: {
   const rejected: { note: string; reason: string }[] = [];
   for (const draft of data.adjustments.slice(0, 6)) {
     const v = validateAdjustment(draft, userTexts, input.futureMonths, CATEGORY_KEYS);
-    if (v.ok) added.push(v.adjustment);
-    else rejected.push({ note: draft.note, reason: v.reason });
+    if (!v.ok) {
+      rejected.push({ note: draft.note, reason: v.reason });
+      continue;
+    }
+    if (!observations.some(o => o.kind === "event") || !userTexts[0]?.includes(draft.evidence)) {
+      rejected.push({ note: draft.note, reason: "I need a confirmed plan in your own words" });
+      continue;
+    }
+    const a = v.adjustment;
+    if ([...input.profile.adjustments, ...added].some(p => p.category === a.category &&
+      p.startOffset === a.startOffset && (p.mode === "set" || p.evidence === a.evidence))) continue;
+    added.push({ ...a, note: a.note.slice(0, 200), evidence: a.evidence.slice(0, 500) });
   }
 
   const profile = mergeProfile(input.profile, {
-    summary: data.summary,
-    priorities: data.priorities.slice(0, 6).map((x) => x.slice(0, 160)),
+    summary: "",
+    priorities: [],
     retireFactIds: data.retireFactIds,
-    newFacts: observations.filter((o) => o.confidence >= 0.4),
+    newFacts: observations.filter(o => o.confidence >= 0.4 && userTexts[0]?.includes(o.evidence)
+      && o.evidence.length <= 600 && !(o.kind === "event" && (added.length || rejected.length)))
+      .map(o => ({ ...o, statement: o.evidence })),
     adjustments: added,
-    dropAdjustmentIds: data.dropAdjustmentIds,
+    dropAdjustmentIds: /\b(?:cancel|remove|no longer|changed my mind)\b/i.test(userTexts[0] ?? "")
+      ? data.dropAdjustmentIds : [],
     asked: input.askedAbout || undefined,
   });
 

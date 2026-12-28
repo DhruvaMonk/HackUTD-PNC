@@ -45,7 +45,7 @@ export type CategoryProjection = {
   /** Plain-language reading of where this is heading, built from the numbers. */
   insight: string;
   /** Plans from the chat that are included in this forecast (what the user told us). */
-  plans: { note: string; evidence: string }[];
+  plans: { note: string; evidence: string; change?: { id: string; before: number; after: number; month: number } }[];
 };
 
 export type Summary = {
@@ -265,9 +265,16 @@ export function buildProjection(
     const d = deltas[spec.key];
     const forecast = shifted(raw, d);
     const baseline = shifted(rawBase, d);
-    const plans = adjustments
+    const plans: CategoryProjection["plans"] = adjustments
       .filter((a) => a.category === spec.key)
-      .map((a) => ({ note: a.note, evidence: a.evidence }));
+      .map((a) => {
+        const i = a.startOffset - 1;
+        const remaining = adjustments.filter(p => p.id !== a.id);
+        const without = combineDeltas(remaining, baselines, horizon)[spec.key];
+        const before = Math.max(0, raw[i].value + (without?.[i] ?? 0));
+        return { note: a.note, evidence: a.evidence,
+          change: { id: a.id, month: a.startOffset, before, after: forecast[i].value } };
+      });
     if (spec.key === "checking" && hasFlowPlan)
       plans.push({ note: "Carries the net effect of your income and spending plans", evidence: "" });
 

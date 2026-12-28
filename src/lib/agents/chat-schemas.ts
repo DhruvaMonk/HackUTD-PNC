@@ -87,7 +87,7 @@ export const StoredAdjustment = z.object({
   id: z.string().max(40),
   category: z.enum(CATEGORY_KEYS),
   kind: z.enum(["level_shift", "one_off", "recurring"]),
-  startOffset: z.number().int().min(1).max(24),
+  startOffset: z.number().int().min(1).max(120),
   everyMonths: z.number().int().min(1).max(12),
   amount: z.number().positive().max(10_000_000),
   direction: z.enum(["increase", "decrease"]),

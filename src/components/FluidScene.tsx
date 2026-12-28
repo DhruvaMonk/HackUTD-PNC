@@ -1386,11 +1386,13 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
+  const monthsRef = useRef<string[]>([]);
   const scenarioRef = useRef<(s: Scenario) => void>(() => {});
   const priorityRef = useRef<(order: CategoryKey[]) => void>(() => {});
   const sceneActions = useMemo(
     () => ({
       persona,
+      months: () => monthsRef.current,
       onScenario: (s: Scenario) => scenarioRef.current(s),
       onPriority: (order: CategoryKey[]) => priorityRef.current(order),
     }),
@@ -1400,6 +1402,20 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   // what the user has told Pluto (their plans) is part of the forecast
   const projection = useProjection(companion.profile.adjustments, persona);
   const realData = projection.data;
+  useEffect(() => { monthsRef.current = realData?.futureMonths ?? []; }, [realData]);
+  const previousPlans = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!realData) return;
+    const prior = previousPlans.current;
+    previousPlans.current = new Set(realData.adjustments.map(a => a.id));
+    if (!prior) return;
+    for (const cat of realData.categories) {
+      for (const { change } of cat.plans) {
+        if (change && !prior.has(change.id) && change.before !== change.after)
+          window.dispatchEvent(new CustomEvent("plan-applied", { detail: { category: cat.key, ...change } }));
+      }
+    }
+  }, [realData]);
   // A hypothetical is kept as the scenario itself and re-applied to whatever the real
   // projection currently is, so a new plan from Pluto or a dataset reload can never
   // leave the overlay built on stale numbers. The real projection is never touched.
@@ -1821,6 +1837,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
       {selected.data && scene ? (
         <CategoryPanel
+          hypothetical={!!overlay}
+          undo={companion.forgetPlan}
           open={panelOpen}
           graph={selected.data}
           color={selected.color}

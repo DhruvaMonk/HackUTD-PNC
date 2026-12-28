@@ -33,6 +33,7 @@ const BAD = "text-rose-300";
  * It opens from the legend in both views.
  */
 export default function CategoryPanel({
+  hypothetical, undo,
   open,
   graph,
   color,
@@ -40,6 +41,8 @@ export default function CategoryPanel({
   scrub,
   onClose,
 }: {
+  hypothetical: boolean;
+  undo: (id: string) => void;
   open: boolean;
   graph: FinanceGraph;
   /** The planet's actual colour: the legend's, which the user can change. */
@@ -58,8 +61,9 @@ export default function CategoryPanel({
 
   const { cat } = graph;
   const now = graph.amountAt(0);
-  const then = graph.amountAt(k);
-  const range = graph.rangeAt(k);
+  const raw = useSyncExternalStore(scene.subscribeMode, () => scene.mode, () => scene.mode) === "raw";
+  const then = graph.shownAt(k);
+  const range = raw ? { lo: now, hi: now } : graph.rangeAt(k);
   const change = then - now;
   // for money you owe or spend, more is worse; for money you have or earn, more is better
   const upIsGood = cat.kind === "balance" || cat.kind === "inflow";
@@ -104,6 +108,14 @@ export default function CategoryPanel({
 
       <Divider className="relative my-3.5" />
 
+      {!raw && !hypothetical && cat.plans.map(({ change, evidence }) => change && (
+        <section key={change.id} className="relative mb-4 rounded-xl bg-white/10 p-3">
+          <h3 className="font-semibold">Why did this change?</h3>
+          <p className="my-1 text-white/80">“{evidence}”</p>
+          <p>{scene.monthAt(change.month)} · {formatUSD(change.before)} → {formatUSD(change.after)}</p>
+          <button className="mt-2 underline" onClick={() => undo(change.id)}>Undo</button>
+        </section>
+      ))}
       <dl className="relative space-y-2 text-[1.05rem]">
         <div className="flex items-baseline justify-between">
           <dt className="text-white/60">Today</dt>
@@ -166,19 +178,10 @@ export default function CategoryPanel({
 
       <Divider className="relative my-3.5" />
 
-      <p className="relative text-[1.02rem] leading-snug text-white/85">{cat.insight}</p>
-      {cat.plans.length > 0 && (
-        <div className="relative mt-3 rounded-2xl border border-white/15 bg-white/[0.05] px-3 py-2">
-          <p className="text-xs uppercase tracking-[0.12em] text-white/45">From our chat</p>
-          <ul className="mt-1 space-y-0.5 text-[0.98rem] leading-snug text-white/80">
-            {cat.plans.map((p, i) => (
-              <li key={i} title={p.evidence ? `You said: “${p.evidence}”` : undefined}>
-                · {p.note}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <p className="relative text-[1.02rem] leading-snug text-white/85">{raw ? "Today's amount stays fixed in Raw mode." : hypothetical
+        ? `In this what-if, ${cat.label} is ${formatUSD(then)} in ${scene.monthAt(k)}, compared with ${formatUSD(now)} today.`
+        : cat.insight}</p>
+
       <p className="relative mt-3 text-[0.8rem] leading-snug text-white/35">
         An estimate from past patterns, not a guarantee. Real life changes.
       </p>

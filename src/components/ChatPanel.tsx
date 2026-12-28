@@ -82,7 +82,7 @@ export default function ChatPanel({
     // "Pluto, ..." is fine to say; the wake word is not part of the message
     const t = stripWakeWord(draft).trim();
     // Enter must obey the same rule as the Send button: one turn at a time
-    if (!t || busy === "thinking") return;
+    if (!t || busy !== "idle") return;
     setDraft("");
     sfxSend();
     companion.send(t);
@@ -170,10 +170,10 @@ export default function ChatPanel({
                 {profile.adjustments.map((a) => (
                   <li key={a.id} className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0 rounded-full border border-white/25 px-1.5 text-[0.7rem] uppercase tracking-wide text-white/60">
-                      In forecast
+                      Plan
                     </span>
                     <span className="min-w-0 flex-1 leading-snug text-white/85" title={`You said: “${a.evidence}”`}>
-                      {a.note}
+                      {a.evidence}
                     </span>
                     <button
                       onClick={() => companion.forgetPlan(a.id)}
@@ -190,7 +190,7 @@ export default function ChatPanel({
                       {KIND_LABEL[f.kind] ?? f.kind}
                     </span>
                     <span className="min-w-0 flex-1 leading-snug text-white/75" title={`You said: “${f.evidence}”`}>
-                      {f.statement}
+                      {f.evidence}
                     </span>
                     <button
                       onClick={() => companion.forgetFact(f.id)}
@@ -239,7 +239,7 @@ export default function ChatPanel({
             </p>
           </div>
         ))}
-        {busy === "thinking" && (
+        {busy !== "idle" && (
           <div className="flex justify-start" aria-label="Pluto is typing">
             <span className="flex gap-1 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.07] px-3.5 py-3">
               {[0, 150, 300].map((d) => (
@@ -268,7 +268,7 @@ export default function ChatPanel({
         {messages.length > 0 && (
           <button
             onClick={() => companion.clearChat()}
-            disabled={busy === "thinking"}
+            disabled={busy !== "idle"}
             title="Clear this conversation (what Pluto has learned stays)"
             className={
               "shrink-0 rounded-full px-2.5 py-0.5 text-white/55 enabled:hover:bg-white/10 " +
@@ -301,7 +301,7 @@ export default function ChatPanel({
         />
         <button
           type="submit"
-          disabled={!draft.trim() || busy === "thinking"}
+          disabled={!draft.trim() || busy !== "idle"}
           aria-label="Send"
           className={
             "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/90 text-[#0b1226] " +

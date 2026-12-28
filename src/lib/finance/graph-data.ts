@@ -74,6 +74,7 @@ export type FinanceScene = {
   summary: Summary;
   /** "interpreted" = per-category model picks; "raw" = carry-forward. Drives radiusAt. */
   mode: ForecastMode;
+  subscribeMode: (fn: () => void) => () => void;
   setMode: (m: ForecastMode) => void;
 };
 
@@ -115,6 +116,7 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
   const today = hist - 1; // index of the last history month along the time axis
 
   // flipped by the Raw/Interpreted control; radiusAt below reads it live each frame
+  const listeners = new Set<() => void>();
   let mode: ForecastMode = "interpreted";
 
   // dollars along the whole time axis, per category
@@ -148,7 +150,7 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
     const hHi = s.hi.map((v) => heightForAmount(v, largest));
     // everything from today onward, so index k = months from now
     const midNow = s.mid.slice(today);
-    const baseNow = s.base.slice(today);
+    const baseNow = midNow.map(() => midNow[0]);
     const loNow = s.lo.slice(today);
     const hiNow = s.hi.slice(today);
 
@@ -196,8 +198,10 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
     get mode() {
       return mode;
     },
+    subscribeMode: fn => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     setMode: (m) => {
       mode = m;
+      listeners.forEach(fn => fn());
     },
     monthAt: (k) => {
       const i = Math.round(k);

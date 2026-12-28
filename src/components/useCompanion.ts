@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
+import { explicitUpdate } from "@/lib/chat/explicit";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
 import type { Scenario } from "@/lib/finance/scenario";
 import { redact, redactionNotice } from "@/lib/privacy";
@@ -60,6 +61,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 /** What Pluto can do to the scene besides talk: conjure a what-if, or reorder the orbits. */
 export type SceneActions = {
+  months: () => string[];
   persona: PersonaId;
   onScenario: (s: Scenario) => void;
   onPriority: (order: CategoryKey[]) => void;
@@ -150,12 +152,13 @@ export function useCompanion(actions: SceneActions): Companion {
             askedAbout,
             persona: scene.current.persona,
           });
+          if (latest.current.profile !== s.profile) return;
           commit({ ...latest.current, profile: r.profile, brief: r.brief });
           if (r.added.length) setNotice(`Added to your forecast: ${r.added.map((a) => a.note).join("; ")}`);
           else if (r.rejected.length)
             setNotice(`I didn’t apply “${r.rejected[0].note}” (${r.rejected[0].reason}).`);
         } catch {
-          // the overseer failing must not break the conversation; it will catch up next turn
+          setError("I couldn't save that. Try again.");
         } finally {
           setBusy(sending.current ? "thinking" : "idle");
         }
@@ -219,6 +222,15 @@ export function useCompanion(actions: SceneActions): Companion {
         commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
         setBusy("thinking");
 
+        const local = explicitUpdate(t, latest.current.profile, scene.current.months());
+        if (local) {
+          const current = latest.current;
+          commit({ ...current, profile: local.profile,
+            messages: [...current.messages, { role: "assistant", content: local.reply }] });
+          setBusy("idle");
+          return;
+        }
+
         // A what-if or a "protect this first" is an action on the scene, not a chat turn:
         // do it and answer in Pluto's voice. Everything else (including real plans, which
         // the overseer must verify) goes through the chat and the overseer as usual.
@@ -248,6 +260,8 @@ export function useCompanion(actions: SceneActions): Companion {
         });
         setBusy("idle");
         if (r.observations.length) learn(r.observations, r.askedAbout);
+        else if (/\bmy rent\b/i.test(t) && /\d/.test(t))
+          setNotice("I didn't save a rent change. Please confirm the new amount and month.");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn’t reach Pluto.");
         setBusy("idle");
@@ -270,14 +284,14 @@ export function useCompanion(actions: SceneActions): Companion {
   const forgetFact = useCallback(
     (id: string) => {
       const s = latest.current;
-      commit({ ...s, profile: { ...s.profile, facts: s.profile.facts.filter((f) => f.id !== id) } });
+      commit({ ...s, brief: null, profile: { ...s.profile, summary: "", priorities: [], facts: s.profile.facts.filter((f) => f.id !== id) } });
     },
     [commit],
   );
   const forgetPlan = useCallback(
     (id: string) => {
       const s = latest.current;
-      commit({ ...s, profile: { ...s.profile, adjustments: s.profile.adjustments.filter((a) => a.id !== id) } });
+      commit({ ...s, brief: null, profile: { ...s.profile, summary: "", priorities: [], adjustments: s.profile.adjustments.filter((a) => a.id !== id) } });
     },
     [commit],
   );

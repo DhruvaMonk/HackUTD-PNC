@@ -56,7 +56,8 @@ export function Scrubber({
 
   const step = Math.min(Math.round(k), scene.horizon);
   const worthNow = scene.summary.netWorth[0];
-  const worthThen = scene.summary.netWorth[step];
+  const mode = useSyncExternalStore(scene.subscribeMode, () => scene.mode, () => scene.mode);
+  const worthThen = mode === "raw" ? worthNow : scene.summary.netWorth[step];
   const delta = worthThen - worthNow;
   const months = Math.round(k);
 
