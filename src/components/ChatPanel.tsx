@@ -316,9 +316,6 @@ export default function ChatPanel({
           </svg>
         </button>
       </form>
-      <p className="px-5 pb-3 text-center text-[0.8rem] leading-snug text-white/60">
-        AI replies may send recent messages and profile details to NVIDIA.
-      </p>
     </section>
   );
 }

@@ -54,6 +54,7 @@ import FlatPlanets, { hasWebGL } from "./FlatPlanets";
 import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
 import TrackRecordPanel from "./TrackRecordPanel";
 import VaultPanel from "./VaultPanel";
+import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
 import { Overview } from "./Overview";
 import { AgentStatus, ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
@@ -2115,6 +2116,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           onClose={() => setTool(null)}
         />
       )}
+      <PrivacyDialog onVault={() => { changeView("solar"); openTool("vault"); }} />
       <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
       {realData && scene && (
         <CrashPanel

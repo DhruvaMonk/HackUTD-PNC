@@ -179,7 +179,6 @@ export function ToolButtons({
     ...(hasTrack ? [{ id: "track" as const, label: "Track record" }] : []),
     { id: "crash", label: "Crash test" },
     { id: "long", label: "Long run" },
-    { id: "vault", label: "Data vault" },
   ];
   return (
     <div inert={!show} className={"flex gap-2 " + materialize(show)}>
