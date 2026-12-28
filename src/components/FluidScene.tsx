@@ -2233,6 +2233,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
       {overlay && !steps && tool !== "change" && (
         <ScenarioBanner
+          drawerOpen={tool === "crash" || panelOpen}
           label={overlay.label}
           delta={overlay.delta}
           show={true}

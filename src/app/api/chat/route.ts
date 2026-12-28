@@ -6,8 +6,6 @@ import { buildFacts } from "@/lib/finance/facts";
 import { getProjection } from "@/lib/finance/pipeline";
 
 const NO_STORE = { "Cache-Control": "no-store" };
-const clean = (e: unknown) =>
-  (e instanceof Error ? e.message : "chat failed").replace(/nvapi-[A-Za-z0-9_-]+/g, "nvapi-***");
 
 const Body = z.object({
   mode: z.enum(["greet", "reply"]),
@@ -47,10 +45,10 @@ export async function POST(request: NextRequest) {
     const facts = brief ? all.filter((f) => brief.mentionFactIds.includes(f.id)) : all.slice(0, 2);
     const r = await chat({ mode, brief, facts, profile, messages, isFirstTimeUser });
     return Response.json(
-      { reply: r.reply, observations: r.observations, askedAbout: r.askedAbout, safety: r.safety, safetyReason: r.safetyReason },
+      { reply: r.reply, observations: r.observations, askedAbout: r.askedAbout, safety: r.safety, safetyReason: r.safetyReason, userProfilePatch: {}, stateMutations: { applied: [], removedIds: [] } },
       { headers: NO_STORE },
     );
-  } catch (e) {
-    return Response.json({ error: clean(e) }, { status: 500, headers: NO_STORE });
+  } catch {
+    return Response.json({ error: "Pluto couldn’t prepare a reply. Try again in a moment." }, { status: 500, headers: NO_STORE });
   }
 }

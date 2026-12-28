@@ -10,6 +10,7 @@
  * returns a small fixed JSON object, so it does not go through callTier.
  */
 
+import { parseModelJson } from "./model-json";
 import { client, MODELS } from "./client";
 import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 
@@ -85,7 +86,7 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
   try {
     const res = await client().chat.completions.create(body, { maxRetries: 0, timeout: 10_000 });
     raw = res.choices[0]?.message?.content ?? "";
-    const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as {
+    const parsed = parseModelJson(raw) as {
       "User Safety"?: string;
       "Response Safety"?: string;
       "Safety Categories"?: string;

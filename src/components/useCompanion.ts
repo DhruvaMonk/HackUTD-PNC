@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
+import { parseModelJson } from "@/lib/nemotron/model-json";
 import { StoredProfile } from "@/lib/agents/chat-schemas";
 import { explicitSoftFacts, onboardingComplete, onboardingReadiness, openingMessages, preferenceReply, reconcileTurn, RelayPatch, ONBOARDING_INVITE, ONBOARDING_LATER, ONBOARDING_QUESTION } from "@/lib/chat/relay";
 import { DirectorTopic } from "@/lib/director";
@@ -65,8 +66,11 @@ async function post<T>(url: string, body: unknown): Promise<T> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((json as { error?: string }).error ?? `request failed (${res.status})`);
+  const json = parseModelJson(await res.text());
+  if (!res.ok || typeof json !== "object" || json === null || Array.isArray(json)) {
+    const detail = typeof json === "object" && json && "error" in json ? json.error : undefined;
+    throw new Error(typeof detail === "string" ? detail : "Pluto couldn’t read the reply. Try again.");
+  }
   return json as T;
 }
 

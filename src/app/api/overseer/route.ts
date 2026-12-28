@@ -7,8 +7,6 @@ import { buildFacts } from "@/lib/finance/facts";
 import { getProjection } from "@/lib/finance/pipeline";
 
 const NO_STORE = { "Cache-Control": "no-store" };
-const clean = (e: unknown) =>
-  (e instanceof Error ? e.message : "overseer failed").replace(/nvapi-[A-Za-z0-9_-]+/g, "nvapi-***");
 
 // the dataset on screen, so the facts Pluto may quote are the numbers the user sees
 const Persona = z.enum(["tristan", "yuva"]).optional();
@@ -65,7 +63,7 @@ export async function POST(request: NextRequest) {
         relay: reconcileTurn(body.profile,r.profile,body.messages.filter(message=>message.role==="user").at(-1)?.content ?? "") },
       { headers: NO_STORE },
     );
-  } catch (e) {
-    return Response.json({ error: clean(e) }, { status: 500, headers: NO_STORE });
+  } catch {
+    return Response.json({ error: "Orbit couldn’t verify this update. Try again in a moment." }, { status: 500, headers: NO_STORE });
   }
 }

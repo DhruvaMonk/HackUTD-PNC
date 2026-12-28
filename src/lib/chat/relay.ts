@@ -91,7 +91,7 @@ export const ONBOARDING_LATER = "Of course. I'll save the questions for whenever
 
 export function onboardingReadiness(text: string, deferred: boolean) {
   const answer = text.trim().toLowerCase().replaceAll("’", "'").replace(/[.!?]+$/, "");
-  if (/^(?:i(?:'m| am) ready(?: now)?|(?:start|resume|continue) (?:the )?(?:onboarding|questions))$/.test(answer)) return "ready";
+  if (/^(?:i(?:'?m| am) ready(?: now)?|(?:start|resume|continue) (?:the )?(?:onboarding|questions))$/.test(answer)) return "ready";
   if (deferred) return null;
   if (/^(?:ok(?:ay)?(?:[, ]+i(?:'m| am) ready)?|yes(?: please)?|yeah|yep|sure|ready|go ahead|sounds good|let's (?:go|do it)|i'm okay with that)$/.test(answer)) return "ready";
   if (/^(?:no(?: thanks)?|nope|not (?:right )?now|not ready(?: yet)?|i'm not ready(?: yet)?|later|maybe later|skip(?: for now)?)$/.test(answer)) return "later";

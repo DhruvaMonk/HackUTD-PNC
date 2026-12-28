@@ -17,7 +17,8 @@ import { screen } from "../nemotron/guard";
 import { verifyObservations, userTextsOf } from "../chat/profile";
 import type { ChatBrief, ChatMessage, FinanceFact, Observation, Profile } from "../chat/types";
 import { profileForPrompt } from "../chat/profile";
-import { openingMessages } from "../chat/relay";
+import { redact } from "../privacy";
+import { ONBOARDING_QUESTION, onboardingReadiness, openingMessages } from "../chat/relay";
 import { unavailableReply } from "../chat/unavailable-reply";
 import { ChatTurn } from "./chat-schemas";
 
@@ -106,17 +107,29 @@ export async function chat(input: {
       tier: "fast",
       system: SYSTEM,
       schema: ChatTurn,
+      jsonMode: true,
+      plainTextReply: reply => ({ reply: reply.slice(0, 1500), observations: [], askedAbout: "" }),
       temperature: 0.6,
       user: extra ? `${base}\n\n${extra}` : base,
     });
 
-  let { data, record } = await draft("");
+  const screenedDraft = async (extra: string) => {
+    const result = await draft(extra);
+    return { ...result, data: { ...result.data, reply: redact(result.data.reply).text } };
+  };
+
+  let { data, record } = await screenedDraft("");
   let safety: ChatResult["safety"] = "ok";
 
+  const localReply = () => {
+    const last = input.messages.at(-1)?.content ?? "";
+    if (input.mode === "greet") return openingMessages(!!input.isFirstTimeUser).map(message=>message.content).join("\n\n");
+    if (input.isFirstTimeUser && onboardingReadiness(last, false) === "ready") return ONBOARDING_QUESTION;
+    return unavailableReply(last);
+  };
+
   const unavailable = (): ChatResult => ({
-    reply: input.mode === "greet"
-      ? openingMessages(!!input.isFirstTimeUser).map(message=>message.content).join("\n\n")
-      : unavailableReply(input.messages.at(-1)?.content ?? ""),
+    reply: localReply(),
     observations: [],
     askedAbout: "",
     safety: "fallback",
@@ -128,7 +141,7 @@ export async function chat(input: {
   const pushy = DIRECTIVE.exec(data.reply);
   if (pushy) {
     safety = "rewritten";
-    ({ data, record } = await draft(
+    ({ data, record } = await screenedDraft(
       `Your previous draft said "${pushy[0]}", which tells the user what to do. Rewrite the reply so it only offers options and asks a question; never instruct or request.`,
     ));
   }
@@ -140,19 +153,19 @@ export async function chat(input: {
   if (verdict.unavailable) return unavailable();
   if (!verdict.safe) {
     safety = "rewritten";
-    ({ data, record } = await draft(
+    ({ data, record } = await screenedDraft(
       "Your previous draft was flagged as unsafe financial advice. Rewrite it with no specific product, no promised return, and no certainty about the future; keep it to understanding and options.",
     ));
     verdict = await screen(neutral, data.reply);
     if (verdict.unavailable) return unavailable();
     if (!verdict.safe || DIRECTIVE.test(data.reply)) {
       safety = "fallback";
-      data = { reply: FALLBACK, observations: [], askedAbout: "" };
+      data = { reply: input.isFirstTimeUser ? localReply() : FALLBACK, observations: [], askedAbout: "" };
     }
   } else if (DIRECTIVE.test(data.reply)) {
     // the rewrite was still directive: fall back rather than push
     safety = "fallback";
-    data = { reply: FALLBACK, observations: [], askedAbout: "" };
+    data = { reply: input.isFirstTimeUser ? localReply() : FALLBACK, observations: [], askedAbout: "" };
   }
 
   // an observation only counts if its quote is something the user really said

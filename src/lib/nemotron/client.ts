@@ -20,6 +20,7 @@
  * labels, rankings and prose. Arithmetic happens in ../finance.
  */
 
+import { modelText, parseModelJson } from "./model-json";
 import OpenAI from "openai";
 import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 import * as z from "zod";
@@ -98,21 +99,6 @@ export type CallRecord = {
 
 export const callLog: CallRecord[] = [];
 
-/** Reasoning models leak <think> blocks and ```json fences into content. */
-function stripToJson(raw: string): string {
-  let s = raw.replace(/<think>[\s\S]*?<\/think>/g, "");
-  // an unterminated think block means the model ran out of tokens mid-thought
-  s = s.replace(/<think>[\s\S]*$/g, "");
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fence) s = fence[1];
-  const start = s.search(/[[{]/);
-  if (start === -1) return s.trim();
-  const open = s[start];
-  const close = open === "{" ? "}" : "]";
-  const end = s.lastIndexOf(close);
-  return end > start ? s.slice(start, end + 1).trim() : s.slice(start).trim();
-}
-
 /**
  * Call a tier and return JSON validated against `schema`.
  * Throws if the model cannot produce valid JSON in two attempts.
@@ -124,6 +110,8 @@ export async function callTier<T extends z.ZodType>(opts: {
   user: string;
   schema: T;
   temperature?: number;
+  jsonMode?: boolean;
+  plainTextReply?: (text: string) => unknown;
 }): Promise<{ data: z.output<T>; record: CallRecord }> {
   const cfg = TIER_CONFIG[opts.tier];
   const jsonShape = JSON.stringify(z.toJSONSchema(opts.schema));
@@ -143,6 +131,7 @@ export async function callTier<T extends z.ZodType>(opts: {
   const started = Date.now();
   let promptTokens = 0;
   let completionTokens = 0;
+  let jsonMode = opts.jsonMode ?? false;
 
   for (let repairs = 0; repairs <= 1; repairs++) {
     // chat_template_kwargs is a NIM extension, so the body is widened past the
@@ -154,15 +143,27 @@ export async function callTier<T extends z.ZodType>(opts: {
       top_p: 0.95,
       max_tokens: cfg.maxTokens,
       stream: false,
+      ...(jsonMode ? { response_format: { type: "json_object" } as const } : {}),
       chat_template_kwargs: { enable_thinking: cfg.thinking },
     };
-    const res = await client().chat.completions.create(body);
+    const res = await client().chat.completions.create(body).catch(async error => {
+      // Some hosted variants only support prompt-level schema instructions.
+      if (!jsonMode || ![400, 422].includes(error?.status) ||
+          !/response.format|json.object|json mode/i.test(error?.message ?? "")) throw error;
+      jsonMode = false;
+      delete body.response_format;
+      return client().chat.completions.create(body);
+    });
 
     promptTokens += res.usage?.prompt_tokens ?? 0;
     completionTokens += res.usage?.completion_tokens ?? 0;
 
     const content = res.choices[0]?.message?.content ?? "";
-    const parsed = opts.schema.safeParse(JSON.parse(stripToJson(content) || "null"));
+    const decoded = parseModelJson(content);
+    const plain = modelText(content);
+    const recovered = decoded === undefined && plain && !/^[{[`]/.test(plain)
+      ? opts.plainTextReply?.(plain) : undefined;
+    const parsed = opts.schema.safeParse(decoded ?? recovered);
 
     if (parsed.success) {
       const record: CallRecord = {
@@ -179,11 +180,7 @@ export async function callTier<T extends z.ZodType>(opts: {
       return { data: parsed.data, record };
     }
 
-    if (repairs === 1) {
-      throw new Error(
-        `${opts.label}: schema invalid after repair - ${JSON.stringify(parsed.error.issues).slice(0, 400)}`,
-      );
-    }
+    if (repairs === 1) throw new Error("The model did not return the required format.");
     messages.push({ role: "assistant", content });
     messages.push({
       role: "user",

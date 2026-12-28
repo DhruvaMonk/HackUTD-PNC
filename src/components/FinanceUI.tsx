@@ -534,11 +534,13 @@ export function Typewriter({ text, className, intervalMs = 46, onComplete }: {
  * end of the run against reality, with a way back. Shown while an overlay is up.
  */
 export function ScenarioBanner({
+  drawerOpen = false,
   label,
   delta,
   show,
   onExit,
 }: {
+  drawerOpen?: boolean;
   label: string;
   delta: number;
   show: boolean;
@@ -550,6 +552,7 @@ export function ScenarioBanner({
       inert={!show}
       className={
         "absolute left-1/2 top-[4.75rem] flex w-[min(44rem,calc(100vw-2.5rem))] -translate-x-1/2 select-none " +
+        (drawerOpen ? "max-lg:hidden lg:left-[calc(50%-13rem)] lg:w-[min(44rem,calc(100vw-28rem))] " : "") +
         "items-center gap-4 rounded-full px-5 py-2.5 text-white ring-1 ring-fuchsia-300/25 " +
         GLASS +
         " " +
