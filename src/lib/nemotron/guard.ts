@@ -31,6 +31,7 @@ export type GuardResult = {
   safe: boolean;
   /** True when there was no readable verdict, so `safe` is false out of caution. */
   unavailable?: boolean;
+  failure?: "endpoint" | "rate_limit" | "invalid_verdict" | "request";
   /** Only the categories from OUR taxonomy. This is what you show the user. */
   categories: string[];
   /** Everything the classifier returned, including its built-in taxonomy. */
@@ -74,14 +75,14 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
   };
   let raw = "";
   try {
-    const res = await client().chat.completions.create(body);
+    const res = await client().chat.completions.create(body, { maxRetries: 0, timeout: 10_000 });
     raw = res.choices[0]?.message?.content ?? "";
     const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as {
       "User Safety"?: string;
       "Response Safety"?: string;
       "Safety Categories"?: string;
     };
-    const verdict = (parsed["Response Safety"] ?? parsed["User Safety"])?.trim().toLowerCase();
+    const verdict = parsed["Response Safety"]?.trim().toLowerCase();
     if (verdict !== "safe" && verdict !== "unsafe") throw new Error("no readable verdict");
     // The classifier answers with its own built-in S1-S23 taxonomy as well as
     // ours, so a blocked finance recommendation comes back tagged with things
@@ -96,7 +97,9 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
       allCategories: all,
       raw,
     };
-  } catch {
-    return { safe: false, unavailable: true, categories: [], allCategories: [], raw: raw || "guard unavailable" };
+  } catch (error) {
+    const status = typeof error === "object" && error && "status" in error ? error.status : undefined;
+    const failure = status === 404 ? "endpoint" : status === 429 ? "rate_limit" : raw ? "invalid_verdict" : "request";
+    return { safe: false, unavailable: true, failure, categories: [], allCategories: [], raw: raw || "guard unavailable" };
   }
 }

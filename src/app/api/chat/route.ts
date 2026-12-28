@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     const facts = brief ? all.filter((f) => brief.mentionFactIds.includes(f.id)) : all.slice(0, 2);
     const r = await chat({ mode, brief, facts, profile, messages });
     return Response.json(
-      { reply: r.reply, observations: r.observations, askedAbout: r.askedAbout, safety: r.safety },
+      { reply: r.reply, observations: r.observations, askedAbout: r.askedAbout, safety: r.safety, safetyReason: r.safetyReason },
       { headers: NO_STORE },
     );
   } catch (e) {

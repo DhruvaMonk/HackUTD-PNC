@@ -17,6 +17,7 @@ import { screen } from "../nemotron/guard";
 import { verifyObservations, userTextsOf } from "../chat/profile";
 import type { ChatBrief, ChatMessage, FinanceFact, Observation, Profile } from "../chat/types";
 import { profileForPrompt } from "../chat/profile";
+import { unavailableReply } from "../chat/unavailable-reply";
 import { ChatTurn } from "./chat-schemas";
 
 const SYSTEM = `You are "Pluto", a warm, curious companion inside a personal-finance visualizer. The user sees their money drawn as graphs and planets. You help them understand it, and you get to know them.
@@ -70,6 +71,7 @@ export type ChatResult = {
   askedAbout: string;
   /** Whether a draft had to be rewritten: for transparency, not shown by default. */
   safety: "ok" | "rewritten" | "fallback";
+  safetyReason?: "checker_unavailable" | "draft_rejected";
   record: CallRecord;
 };
 
@@ -107,6 +109,15 @@ export async function chat(input: {
   let { data, record } = await draft("");
   let safety: ChatResult["safety"] = "ok";
 
+  const unavailable = (): ChatResult => ({
+    reply: unavailableReply(input.messages.at(-1)?.content ?? "", input.mode === "greet"),
+    observations: [],
+    askedAbout: "",
+    safety: "fallback",
+    safetyReason: "checker_unavailable",
+    record,
+  });
+
   // 2. directive wording -> one rewrite as options
   const pushy = DIRECTIVE.exec(data.reply);
   if (pushy) {
@@ -120,27 +131,25 @@ export async function chat(input: {
   // own finances here, and that must not be flagged as private data)
   const neutral = "The user is talking about their own personal finances.";
   let verdict = await screen(neutral, data.reply);
-  if (verdict.unavailable) {
-    // no verdict means no reply goes out; a rewrite could not be checked either
-    safety = "fallback";
-    data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
-  } else if (!verdict.safe) {
+  if (verdict.unavailable) return unavailable();
+  if (!verdict.safe) {
     safety = "rewritten";
     ({ data, record } = await draft(
       "Your previous draft was flagged as unsafe financial advice. Rewrite it with no specific product, no promised return, and no certainty about the future; keep it to understanding and options.",
     ));
     verdict = await screen(neutral, data.reply);
+    if (verdict.unavailable) return unavailable();
     if (!verdict.safe || DIRECTIVE.test(data.reply)) {
       safety = "fallback";
-      data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
+      data = { reply: FALLBACK, observations: [], askedAbout: "" };
     }
   } else if (DIRECTIVE.test(data.reply)) {
     // the rewrite was still directive: fall back rather than push
     safety = "fallback";
-    data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
+    data = { reply: FALLBACK, observations: [], askedAbout: "" };
   }
 
   // an observation only counts if its quote is something the user really said
   const observations = verifyObservations(data.observations.slice(0, 5), userTextsOf(input.messages));
-  return { reply: data.reply, observations, askedAbout: data.askedAbout, safety, record };
+  return { reply: data.reply, observations, askedAbout: data.askedAbout, safety, safetyReason: safety === "fallback" ? "draft_rejected" : undefined, record };
 }
