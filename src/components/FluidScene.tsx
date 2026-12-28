@@ -2126,7 +2126,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             {PERSONAS[id].label}
           </button>
         ))}
-        {projection.data && <ManualUniverse source={projection.data} active={!!manual}
+        {projection.data && <ManualUniverse source={projection.data} values={manual}
           onExit={() => {setManual(null);exitScenario();setTool(null);scrub.set(0);}}
           onSave={values => {setManual(values); setChatOpen(false); setView("solar"); setTool(null); setTrial(null);
             exitScenario(); setFocus(-1); setPanelOpen(false); scrub.set(0);}} />}

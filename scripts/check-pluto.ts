@@ -1,6 +1,8 @@
 ﻿import assert from "node:assert/strict";
 import { explicitUpdate } from "../src/lib/chat/explicit";
 import { emptyProfile, profileForPrompt } from "../src/lib/chat/profile";
+import { replaySampleFeed } from "../src/lib/sample-feed";
+import { sampleHoldings } from "../src/lib/sample-holdings";
 import { experiment, balance, SYSTEMS, routeMove, problem } from "../src/lib/galaxy";
 import { applyScenario } from "../src/lib/finance/scenario";
 import { getProjection } from "../src/lib/finance/pipeline";
@@ -10,7 +12,11 @@ async function check() {
   assert(!process.env.NVIDIA_API_KEY);
   const base = await getProjection();
   const unique = new Set(SYSTEMS.flatMap(s => s.keys));
-  assert.equal(unique.size, 8);
+  assert.deepEqual([...unique].sort(), [...base.categories.filter(c=>c.key!=="income").map(c=>c.key),"crypto"].sort());
+  const replay = replaySampleFeed(base,4);
+  assert.equal(Math.round(replay.summary.netWorth[0] - base.summary.netWorth[0]), 98);
+  const holdingTotal = sampleHoldings("crypto",108).reduce((sum,h)=>sum+h.amount,0);
+  assert.equal(holdingTotal,108);
   assert.deepEqual(routeMove("Pay $300 toward my credit card"), {destination:"card",amount:300});
   assert.deepEqual(routeMove("Move $100 to savings"), {destination:"savings",amount:100});
   assert.equal(typeof routeMove("Transfer money"), "string");
