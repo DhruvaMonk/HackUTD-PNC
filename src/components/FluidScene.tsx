@@ -1159,7 +1159,7 @@ function ViewTabs({
     refs.current[next]?.focus();
   };
   return (
-    <div className="rise pointer-events-none absolute inset-x-0 top-5 max-sm:top-[2.45rem] flex items-center justify-center gap-3 px-8">
+    <div className="rise pointer-events-none absolute inset-x-0 top-5 max-sm:top-[2.05rem] flex items-center justify-center gap-3 px-8 max-sm:justify-start max-sm:px-3 max-sm:[&>span]:hidden">
       <Flourish side="left" />
       <div
         role="tablist"
@@ -1402,7 +1402,7 @@ function FluidDock({
   const canOpen = inGraph || finance;
   const canAdd = inGraph && !finance;
   if (!inGraph) return (
-    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:right-2 max-sm:top-[2.7rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
+    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:right-2 max-sm:top-[2.05rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
       aria-label="Find account" value="" onChange={e => onSelect(Number(e.target.value))}>
       <option value="" disabled>Find account</option>
       {SYSTEMS.map(system => (
@@ -2038,7 +2038,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
 
       <PageFrame />
       {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && (
-        <details className="absolute bottom-16 left-5 z-10 w-fit rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80">
+        <details className="absolute bottom-16 left-5 z-10 w-fit max-sm:bottom-3 max-sm:left-16 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80">
           <summary className="cursor-pointer">Built-in answers</summary>
           <div className="mt-2 grid gap-1 text-left">
             <button className="text-left hover:underline" onClick={()=>directRef.current("income-loss")}>Losing income</button>
@@ -2188,7 +2188,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       {realData && (
         <div
           className={
-            "pointer-events-none absolute bottom-[7.7rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
+            "pointer-events-none absolute bottom-[7.7rem] max-sm:bottom-[8.3rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
             "transition-[left] duration-500 motion-reduce:transition-none " +
             // moves over with the planets (see PanelShift), so the sidebar never covers the sentence
             (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
@@ -2259,7 +2259,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           invite={companion.messages.length === 0}
           onClick={toggleChat}
         />}
-        <div className="max-[1100px]:absolute max-[1100px]:bottom-16">{manual ? <span className="text-xs text-white/75">Local starting estimates</span> : <AgentStatus state={projection} />}</div>
+        <div className="max-[1100px]:absolute max-[1100px]:bottom-16 max-sm:hidden">{manual ? <span className="text-xs text-white/75">Local starting estimates</span> : <AgentStatus state={projection} />}</div>
       </div>
       <ChatPanel
         open={chatOpen}

@@ -65,7 +65,7 @@ export function Scrubber({
     <div
       inert={!show}
       className={
-        "absolute bottom-5 left-1/2 w-[min(34rem,calc(100vw-9rem))] -translate-x-1/2 select-none " +
+        "absolute bottom-5 left-1/2 w-[min(34rem,calc(100vw-9rem))] max-sm:bottom-10 max-sm:w-[calc(100vw-6rem)] -translate-x-1/2 select-none " +
         "rounded-[1.75rem] px-4 py-3 text-white tabular-nums lining-nums " +
         GLASS +
         " " +

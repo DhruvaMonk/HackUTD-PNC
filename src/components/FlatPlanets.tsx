@@ -41,7 +41,7 @@ export default function FlatPlanets({
   const SIZE = typeof window !== "undefined" && window.innerWidth < 640 ? 54 : 150;
   const largest = Math.max(PLANET_MAX, ...fluids.map(f => f.data?.radiusAt(k) ?? 0)); // px across for the biggest planet
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 overflow-auto px-6 pb-40 pt-24 text-white max-sm:top-48 max-sm:bottom-44 max-sm:justify-start max-sm:gap-2 max-sm:p-2">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 overflow-auto px-6 pb-40 pt-24 text-white max-sm:top-56 max-sm:bottom-48 max-sm:justify-start max-sm:gap-2 max-sm:p-2">
       <ul className="flex max-w-3xl flex-wrap items-center justify-center gap-x-8 gap-y-5 max-sm:grid max-sm:grid-cols-3 max-sm:gap-2">
         {fluids.map((f) => {
           if (!f.data) return null;
