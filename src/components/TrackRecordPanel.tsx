@@ -96,7 +96,7 @@ export default function TrackRecordPanel({
           {track.beat} of {track.rows.length} beat the simple guess, {track.lost} lost{track.tied ? `, ${track.tied} tied` : ""}.
         </li>
         <li>
-          One person can be lucky or unlucky. On 1,000 made-up people like this one, our rules were{" "}
+          One person can be lucky or unlucky. On 1,000 synthetic profiles like this one, our rules were{" "}
           {POPULATION_GAIN[person]}% closer.
         </li>
         <li>
@@ -151,7 +151,7 @@ export default function TrackRecordPanel({
       <Divider className="my-3" />
       <p className="text-[0.88rem] leading-snug text-white/65">
         {who} chose each method without seeing the hidden months. A pick that loses gets flagged, not dropped: when we tested
-        dropping them on 2,000 made-up people, the forecasts got worse.
+        dropping them on 2,000 synthetic profiles, the forecasts got worse.
       </p>
     </SidePanel>
   );

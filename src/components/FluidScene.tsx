@@ -2023,7 +2023,15 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             {PERSONAS[id].label}
           </button>
         ))}
-        <span className="text-white/60">Made-up data, not financial advice</span>
+        <span className="group relative inline-flex items-center gap-1 text-white/75">
+          Synthetic data
+          <button type="button" aria-label="About synthetic data" aria-describedby="synthetic-data-info"
+            className="rounded-full px-1 text-white/80 focus-visible:outline focus-visible:outline-cyan-200">ⓘ</button>
+          <span id="synthetic-data-info" role="tooltip"
+            className="invisible absolute right-0 top-full z-50 mt-1 w-64 whitespace-normal rounded-xl border border-white/20 bg-slate-950 p-3 text-left text-white shadow-xl group-hover:visible group-focus-within:visible">
+            Orbit generates 36 months of synthetic records using trend, seasonality and noise. No real bank records are used.
+          </span>
+        </span>
       </div>
 
       <SettingsMenu
