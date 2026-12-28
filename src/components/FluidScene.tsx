@@ -58,6 +58,8 @@ import { PhysicsEffects } from "./PhysicsEffects";
 import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
+import { ManualUniverse } from "./ManualUniverse";
+import { manualProjection } from "@/lib/manual-projection";
 import { SampleImport } from "./SampleImport";
 import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
@@ -1534,6 +1536,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const sandboxClean = declutter && inGraph; // decluttered sandbox: decorative chrome hidden
 
   // ---- the user's finances: read, forecast, and turned into graphs and planets ----
+  const [manual, setManual] = useState<Partial<Record<CategoryKey,number>> | null>(null);
   const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
@@ -1561,8 +1564,9 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const companion = useCompanion(sceneActions);
   // what the user has told Pluto (their plans) is part of the forecast
   const projection = useProjection(companion.profile.adjustments, persona);
-  const realData = useMemo(() => projection.data ? ledger[persona].reduce(experiment, projection.data) : null,
-    [projection.data, persona, ledger]);
+  const realData = useMemo(() => projection.data ?
+    manual ? manualProjection(projection.data,manual) : ledger[persona].reduce(experiment,projection.data) : null,
+    [projection.data, persona, ledger, manual]);
   useEffect(() => { monthsRef.current = realData?.futureMonths ?? []; }, [realData]);
   const previousPlans = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -1663,7 +1667,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     setTool(t);
   };
   const switchPersona = (id: PersonaId) => {
-    if (id === persona) return;
+    if (id === persona && !manual) return;
+    setManual(null);
     stopFlight();
     rewind.set(0);
     if (scenario || crash) {
@@ -1860,6 +1865,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [chatOpen, setChatOpen] = useState(false);
   useEffect(() => {
     previewRef.current = move => {
+      if (manual) return "Transfers are available in the synthetic profiles.";
       if (!realData || projection.loading || projection.error) return "The accounts are still loading. Try again.";
       const issue = problem(realData, move);
       if (issue) return issue;
@@ -2038,7 +2044,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
           hidden={!!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
       )}
-      {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
+      {!manual && !inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
         <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
           Transfer · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
           <button className="ml-3 underline" onClick={() => setLedger(l => ({...l, [persona]:l[persona].slice(0,-1)}))}>Undo</button>
@@ -2053,7 +2059,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
       {realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
         (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
-        <Overview base={realData} view={activeData} page={tool}
+        <Overview localOnly={!!manual} base={realData} view={activeData} page={tool}
           open={openTool}
           lose={() => { openTool("crash"); launchCrash({ kind: "paycheck", amount: 0, at: 0 }); }}
           preview={(category, amount) => {
@@ -2073,7 +2079,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           <button
             key={id}
             onClick={() => switchPersona(id)}
-            aria-pressed={persona === id}
+            aria-pressed={!manual && persona === id}
             className={
               (persona === id ? "font-semibold text-white" : "text-white/60 hover:text-white") + " " + FOCUS
             }
@@ -2081,10 +2087,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             {PERSONAS[id].label}
           </button>
         ))}
-        {realData && <SampleImport key={persona} projection={realData} onOpenGalaxy={() => {
+        {projection.data && <ManualUniverse source={projection.data} active={!!manual}
+          onExit={() => {setManual(null);exitScenario();setTool(null);scrub.set(0);}}
+          onSave={values => {setManual(values); setChatOpen(false); setView("solar"); setTool(null); setTrial(null);
+            exitScenario(); setFocus(-1); setPanelOpen(false); scrub.set(0);}} />}
+        {!manual && realData && <SampleImport key={persona} projection={realData} onOpenGalaxy={() => {
           exitScenario(); setTrial(null); setFocus(-1); setPanelOpen(false); setTool(null); setView("solar"); scrub.set(0);
         }} />}
-        <span className="group relative inline-flex items-center gap-1 text-white/75">
+        {manual ? <span>Local amounts</span> : <span className="group relative inline-flex items-center gap-1 text-white/75">
           Synthetic data
           <button type="button" aria-label="About synthetic data" aria-describedby="synthetic-data-info"
             className="rounded-full px-1 text-white/80 focus-visible:outline focus-visible:outline-cyan-200">ⓘ</button>
@@ -2092,7 +2102,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             className="invisible absolute right-0 top-full z-50 mt-1 w-64 whitespace-normal rounded-xl border border-white/20 bg-slate-950 p-3 text-left text-white shadow-xl group-hover:visible group-focus-within:visible">
             Orbit generates 36 months of synthetic records using trend, seasonality and noise. No real bank records are used.
           </span>
-        </span>
+        </span>}
       </div>
 
       <SettingsMenu
@@ -2219,12 +2229,12 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         />
       )}
       <div className="absolute bottom-5 left-5 flex items-center gap-2">
-        <ChatButton
+        {!manual && <ChatButton
           open={chatOpen}
           invite={companion.messages.length === 0}
           onClick={toggleChat}
-        />
-        <div className="max-[1100px]:absolute max-[1100px]:bottom-16"><AgentStatus state={projection} /></div>
+        />}
+        <div className="max-[1100px]:absolute max-[1100px]:bottom-16">{manual ? <span className="text-xs text-white/75">Local starting estimates</span> : <AgentStatus state={projection} />}</div>
       </div>
       <ChatPanel
         open={chatOpen}

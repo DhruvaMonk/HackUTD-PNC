@@ -137,7 +137,7 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
 
   const latest: Record<string, number> = {};
   for (const c of p.categories) latest[c.key] = c.history[c.history.length - 1];
-  const placed = layout(latest);
+  const placed = layout(latest, undefined, p.persona === "Your universe");
 
   const radiusFor = (amount: number) =>
     Math.min(Math.max(PLANET_MAX * Math.cbrt(Math.max(amount, 0) / biggest), PLANET_MIN), PLANET_CAP);

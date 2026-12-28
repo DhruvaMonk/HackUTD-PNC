@@ -99,8 +99,9 @@ const META: Record<string, { label: string; color: string; isDebt: boolean }> = 
 export function layout(
   amounts: Partial<Record<CategoryKey, number>>,
   priority: CategoryKey[] = DEFAULT_PRIORITY,
+  includeZero = false,
 ): SceneCategory[] {
-  const present = (Object.keys(META) as CategoryKey[]).filter((k) => (amounts[k] ?? 0) > 0);
+  const present = (Object.keys(META) as CategoryKey[]).filter((k) => includeZero || (amounts[k] ?? 0) > 0);
   const order = orbitOrder(present, priority);
   const bySize = [...present].sort((a, b) => (amounts[b] ?? 0) - (amounts[a] ?? 0));
   return present.map((key) => ({

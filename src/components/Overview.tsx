@@ -11,7 +11,8 @@ import { newId } from "@/lib/chat/profile";
 import { GLASS } from "./ui";
 
 const button = "rounded-full border border-white/25 bg-slate-950/75 px-3 py-1.5 text-sm text-white hover:bg-white/20";
-export function Overview({ base, view, page, open, lose, preview, save, close }: {
+export function Overview({ localOnly, base, view, page, open, lose, preview, save, close }: {
+  localOnly?: boolean;
   base: Projection; view: Projection; page: "health" | "change" | null;
   open: (page: "health" | "change") => void; lose: () => void;
   preview: (key: CategoryKey, amount: number) => void;
@@ -81,11 +82,12 @@ export function Overview({ base, view, page, open, lose, preview, save, close }:
             <p className="text-cyan-200">Net worth change vs. original {formatUSD(view.summary.netWorth[12] - base.summary.netWorth[12])}</p>
           </div>
           <div className="flex gap-2">
-            <button className={button + " disabled:opacity-40"} disabled={!amount || base.adjustments.length >= 24}
+            <button className={button + " disabled:opacity-40"} disabled={localOnly || !amount || base.adjustments.length >= 24}
               onClick={() => save({id:newId("plan"), category:key, kind:"level_shift", mode:"add",
                 amount:Math.abs(amount), direction:amount > 0 ? "increase" : "decrease", startOffset:1,
                 everyMonths:1, evidence:note, note})}>Keep as my plan</button>
             <button className={button} onClick={close}>Undo</button>
+            {localOnly && <span className="text-white/65">Preview only in your universe.</span>}
           </div>
         </div>
       )}
