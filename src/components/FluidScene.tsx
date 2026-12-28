@@ -53,6 +53,7 @@ import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, Pla
 import TrackRecordPanel from "./TrackRecordPanel";
 import VaultPanel from "./VaultPanel";
 import ChatPanel, { ChatButton } from "./ChatPanel";
+import { Overview } from "./Overview";
 import { AgentStatus, ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
 import { runLength, type Scenario } from "@/lib/finance/scenario";
 import { setVolume as setAudioVolume, setWhoosh, sfxSwitch, sfxUnwarp, sfxWarp, startAmbient } from "@/lib/sfx";
@@ -905,7 +906,9 @@ function Interaction({
 
     // ---- camera: eases from framing the tank to framing the whole system ----
     const d0 = s.zoom[0].advance(dt);
-    const d1 = s.zoom[1].advance(dt);
+    // Reserve vertical space for the summary and scrubber on shorter screens.
+    const height = gl.domElement.clientHeight;
+    const d1 = s.zoom[1].advance(dt) * Math.max(1.14, Math.min(1.85, height / Math.max(1, height - 315) * 0.84));
     const largest = Math.max(0, ...live.current.fluids.map(f => f.sim.ballRadius));
     const extra = Math.max(0, largest - 1.05) * 3;
     extraZoom.current += (extra - extraZoom.current) * (1 - Math.exp(-dt * 5));
@@ -1367,11 +1370,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [dimming, setDimming] = useState(DEFAULT_DIMMING);
   const [overlapDimming, setOverlapDimming] = useState(DEFAULT_OVERLAP_DIMMING);
   const [underDimming, setUnderDimming] = useState(DEFAULT_UNDER_DIMMING);
-  const [view, setView] = useState<View>("graph");
+  const [view, setView] = useState<View>("solar");
   const changeView = (v: View) => {
     if (v === view) return;
     if (v === "graph") {
-      if (crash || incoming) exitScenario();
+      if (crash || incoming || tool === "change") exitScenario();
       setTool(null); // the tools belong to the galaxy
     }
     sfxSwitch(v === "solar");
@@ -1497,7 +1500,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   const openTool = (t: Tool) => {
     if (tool === t) return setTool(null);
-    if (t !== "crash") exitScenario();
+    if (t !== "crash" || tool === "change") exitScenario();
     if (t === "track") rewind.set(0);
     setPanelOpen(false);
     setTool(t);
@@ -1511,6 +1514,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       setScenario(null); // a scenario or crash belongs to the old dataset; drop it
       setCrash(null);
     }
+    setTool(null);
     setPersona(id);
   };
   // Escape also leaves the hypothetical
@@ -1518,6 +1522,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     if (!scenario && !crash) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        setTool(current => current === "change" ? null : current);
         scrub.set(savedScrub.current);
         setScenario(null);
         setCrash(null);
@@ -1586,7 +1591,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   }, [fluids]);
   // When a new forecast arrives, turn it into graphs and planets.
   //  - A new set of categories (the first load) builds the fluids. That refills pools,
-  //    so it waits for the graph view.
+  //    including when starting directly in Galaxy.
   //  - The same categories with new numbers (the user told Pluto about a plan) swap
   //    the numbers at once, so planets resize even from the solar view, but only
   //    refill the graph pools once the user is back in the graph view: refilling a
@@ -1603,7 +1608,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
 
       if (!same) {
         // (the ref can lag a render behind, so a repeat run must not rebuild what was just built)
-        if (!inGraph || dataVersion.current === scene.version) return;
+        if (dataVersion.current === scene.version) return;
         const next = scene.graphs.map((g) => {
           const entry = createFluid(
             1000 + g.orbit,
@@ -1671,6 +1676,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   // clicking the open fluid's orb again folds the sidebar away
   const selectFluid = (id: number) => {
+    if (tool === "change") exitScenario();
     setTool(null);
     setPanelOpen(!(panelOpen && id === selectedId));
     setSelectedId(id);
@@ -1688,6 +1694,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const tags = useRef<(HTMLDivElement | null)[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const toggleChat = () => {
+    if (tool === "change" || tool === "health") { exitScenario(); setTool(null); }
     const next = !chatOpen;
     setChatOpen(next);
     if (next) companion.open();
@@ -1796,6 +1803,20 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
 
       <PageFrame />
+      {realData && activeData && !inGraph && !panelOpen && !chatOpen && !incoming &&
+        (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
+        <Overview base={realData} view={activeData} page={tool}
+          open={openTool}
+          lose={() => { openTool("crash"); launchCrash({ kind: "paycheck", amount: 0, at: 0 }); }}
+          preview={(category, amount) => {
+            if (!scenario) savedScrub.current = scrub.get();
+            setScenario({ label: "Monthly change", deltas: [{ category, amount, cadence: "monthly", months: realData.horizon }] });
+            scrub.set(12);
+          }}
+          save={plan => { companion.keepPlan(plan); exitScenario(); setTool(null); scrub.set(12); }}
+          close={() => { exitScenario(); setTool(null); }}
+        />
+      )}
       <ViewTabs view={view} onChange={changeView} />
 
       {/* which made-up person this is, always labelled as made up */}
@@ -1867,14 +1888,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <Scrubber
           scrub={scrub}
           scene={scene}
-          show={!inGraph && !track}
+          show={!inGraph && !track && tool !== "change"}
           scrubMax={crash ? Math.max(DEFAULT_SCRUB_MONTHS, overlay?.run ?? 0) : overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
         />
       )}
       {realData && (
         <div
           className={
-            "pointer-events-none absolute bottom-[6.9rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
+            "pointer-events-none absolute bottom-[7.7rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
             "transition-[left] duration-500 motion-reduce:transition-none " +
             // moves over with the planets (see PanelShift), so the sidebar never covers the sentence
             (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
@@ -1917,7 +1938,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           priority={priority}
           colors={planetColors}
           onMove={movePriority}
-          tuck={chatOpen}
+          tuck={chatOpen || tool === "change" || tool === "health"}
         />
       )}
       <div className="absolute bottom-5 left-5 flex items-center gap-2">
@@ -1926,14 +1947,14 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           invite={companion.messages.length === 0}
           onClick={toggleChat}
         />
-        <AgentStatus state={projection} />
+        <div className="max-[1100px]:absolute max-[1100px]:bottom-16"><AgentStatus state={projection} /></div>
       </div>
       <ChatPanel
         open={chatOpen}
         companion={companion}
         onClose={() => setChatOpen(false)}
       />
-      {overlay && (
+      {overlay && tool !== "change" && (
         <ScenarioBanner
           label={overlay.label}
           delta={overlay.delta}

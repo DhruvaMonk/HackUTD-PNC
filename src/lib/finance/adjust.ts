@@ -63,6 +63,11 @@ export function adjustmentDeltas(a: ForecastAdjustment, baseline: number[]): num
   return d;
 }
 
+export function checkingEffect(key: CategoryKey, deltas: number[]) {
+  let running = 0;
+  return deltas.map(value => (running += key === "income" ? value : -value));
+}
+
 /**
  * Per-category dollar changes for a set of plans, including the effect of income
  * and spending plans on checking. Plans for unknown categories are ignored.
@@ -84,9 +89,7 @@ export function combineDeltas(
     add(p.category, d);
     if (isFlow(p.category) && baselines.checking) {
       // extra income raises checking; extra spending lowers it; the effect builds up month by month
-      const s = p.category === "income" ? 1 : -1;
-      let run = 0;
-      add("checking", d.map((v) => (run += s * v)));
+      add("checking", checkingEffect(p.category, d));
     }
   }
   return out;

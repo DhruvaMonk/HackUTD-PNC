@@ -56,7 +56,7 @@ export default function FlatPlanets({
             <li key={f.id} className="flex w-36 flex-col items-center gap-1.5 text-center">
               <span className="relative flex items-center justify-center" style={{ height: SIZE * 0.92, width: SIZE }}>
                 <span className="rounded-full" style={{ width: d, height: d, background: `radial-gradient(circle at 35% 30%, #fff8, ${f.color} 45%)` }} />
-                {!past && k > 0 && <span className="absolute rounded-full border border-white/80" style={{width: px(f.data.radiusAt(0)), height: px(f.data.radiusAt(0))}} />}
+                {!past && k > 0 && <span className="absolute rounded-full border border-dotted border-white/65" style={{width: px(f.data.radiusAt(0)), height: px(f.data.radiusAt(0))}} />}
                 {past && row && (
                   <span className="absolute rounded-full border-2" style={{ width: g, height: g, borderColor: VERDICT_COLOR[row.verdict] }} />
                 )}

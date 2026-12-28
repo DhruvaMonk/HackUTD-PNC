@@ -24,6 +24,19 @@ export const METEOR_MS = 1300;
 /** Pixels from the top of one name tag to the bottom of it. */
 const TAG_HEIGHT = 38;
 
+function DustCircle({ count }: { count: number }) {
+  const points = useMemo(() => {
+    const xyz = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const t = 2 * Math.PI * i / count;
+      xyz[3*i] = Math.cos(t);
+      xyz[3*i+1] = Math.sin(t);
+    }
+    return xyz;
+  }, [count]);
+  return <bufferGeometry><bufferAttribute attach="attributes-position" args={[points, 3]} /></bufferGeometry>;
+}
+
 /** Overlays only belong to the settled Galaxy view. */
 const arrived = (c: ViewTransition) => clamp01((c.p - 0.85) / 0.15);
 
@@ -43,8 +56,8 @@ export function PlanetCores({ fluids, conductor, scrub, past }: { scrub: Scrub; 
       outline.visible = !past && scrub.k > 0;
       outline.quaternion.copy(camera.quaternion);
       outline.scale.setScalar(f.data!.radiusAt(0) / Math.max(0.001, f.sim.ballRadius));
-      (core.material as THREE.MeshLambertMaterial).opacity = a * Math.min(0.92, 0.62 + Math.max(0, f.sim.ballRadius - 0.78) * 0.3);
-      (glow.material as THREE.MeshBasicMaterial).opacity = a * 0.13;
+      (core.material as THREE.MeshLambertMaterial).opacity = a * Math.min(0.78, 0.14 + Math.max(0, f.sim.ballRadius - 0.78) * 0.48);
+      (glow.material as THREE.MeshBasicMaterial).opacity = a * 0.055;
     });
   });
   return (
@@ -59,10 +72,11 @@ export function PlanetCores({ fluids, conductor, scrub, past }: { scrub: Scrub; 
             <sphereGeometry args={[1.32, 32, 20]} />
             <meshBasicMaterial color={f.color} transparent side={THREE.BackSide} blending={THREE.AdditiveBlending} depthWrite={false} fog={false} />
           </mesh>
-          <mesh renderOrder={6}>
-            <ringGeometry args={[0.979, 1.021, 80]} />
-            <meshBasicMaterial color="#e7f8ff" transparent opacity={0.84} depthTest={false} depthWrite={false} fog={false} />
-          </mesh>
+          <points renderOrder={6}>
+            <DustCircle count={36} />
+            <pointsMaterial color={f.color} size={1.4} sizeAttenuation={false} transparent opacity={0.72}
+              blending={THREE.AdditiveBlending} depthTest={false} depthWrite={false} fog={false} />
+          </points>
         </group>
       ))}
     </>
@@ -135,8 +149,8 @@ export function FocusRing({
 }) {
   // which planet that is, worked out again only when the slider reaches another month
   const seen = useRef<{ p: Projection | null; k: number; key: CategoryKey | null }>({ p: null, k: -1, key: null });
-  const ref = useRef<THREE.Mesh>(null);
-  const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const ref = useRef<THREE.Points>(null);
+  const mat = useRef<THREE.PointsMaterial>(null);
   useFrame(({ clock }) => {
     const k = Math.round(scrub.k);
     if (seen.current.p !== projection || seen.current.k !== k)
@@ -152,10 +166,10 @@ export function FocusRing({
     mat.current.opacity = a * (0.45 + 0.5 * (1 - beat));
   });
   return (
-    <mesh ref={ref} rotation-x={-Math.PI / 2} renderOrder={5} visible={false}>
-      <ringGeometry args={[0.94, 1, 72]} />
-      <meshBasicMaterial ref={mat} color="#ffffff" transparent side={THREE.DoubleSide} depthTest={false} depthWrite={false} fog={false} />
-    </mesh>
+    <points ref={ref} rotation-x={-Math.PI / 2} renderOrder={5} visible={false}>
+      <DustCircle count={24} />
+      <pointsMaterial ref={mat} color="#c9eaff" size={2} sizeAttenuation={false} transparent depthTest={false} depthWrite={false} fog={false} />
+    </points>
   );
 }
 
@@ -250,6 +264,7 @@ export function LabelTracker({
   useFrame(({ camera, size }) => {
     const a = arrived(conductor);
     const placed: { el: HTMLElement; x: number; y: number }[] = [];
+    const bodies: { x: number; y: number; r: number }[] = [{ x: size.width/2, y: size.height/2, r: 26 }];
     fluids.forEach((f, i) => {
       const el = tags.current[i];
       if (!el) return;
@@ -260,7 +275,8 @@ export function LabelTracker({
       const y = (-v.y * 0.5 + 0.5) * size.height;
       // sit just under the planet, whatever the zoom
       const r = (f.sim.ballRadius * size.height) / (2 * Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.position.length());
-      placed.push({ el, x, y: y + r + 4 });
+      bodies.push({ x, y, r });
+      placed.push({ el, x: THREE.MathUtils.clamp(x, 76, size.width - 76), y: y + r + 4 });
       const amount = el.lastElementChild as HTMLElement | null;
       const row = track?.rows.find((r) => r.key === f.data!.key);
       // in the track record, say the guess out loud too: small gaps are hard to see
@@ -276,8 +292,16 @@ export function LabelTracker({
     // when two planets pass each other, the lower name slides down instead of printing over the other
     placed.sort((p, q) => p.y - q.y);
     placed.forEach((t, i) => {
-      for (const o of placed.slice(0, i))
-        if (Math.abs(o.x - t.x) < (track ? 135 : 145) && t.y - o.y < TAG_HEIGHT) t.y = o.y + TAG_HEIGHT;
+      const start = t.y;
+      for (const offset of [0, -TAG_HEIGHT * 2, TAG_HEIGHT, -TAG_HEIGHT * 3, TAG_HEIGHT * 2, -TAG_HEIGHT * 4]) {
+        const y = start + offset;
+        if (y < 140 || y > size.height - 240) continue;
+        if (placed.slice(0, i).some(o => Math.abs(o.x - t.x) < 140 && Math.abs(y - o.y) < TAG_HEIGHT)) continue;
+        if (bodies.some(b => Math.abs(b.x - t.x) < 55 + b.r && Math.abs(b.y - y - TAG_HEIGHT/2) < b.r + TAG_HEIGHT/2)) continue;
+        t.y = y;
+        break;
+      }
+      t.y = Math.min(t.y, Math.max(145, size.height - 233));
       t.el.style.transform = `translate(-50%, 0) translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px)`;
     });
   });

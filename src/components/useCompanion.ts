@@ -96,6 +96,7 @@ export type Companion = {
   /** Empty the conversation (what Pluto has learned stays), and Pluto says hello again. */
   clearChat: () => Promise<void>;
   forgetFact: (id: string) => void;
+  keepPlan: (plan: ForecastAdjustment) => void;
   forgetPlan: (id: string) => void;
   forgetAll: () => void;
 };
@@ -312,6 +313,10 @@ export function useCompanion(actions: SceneActions): Companion {
     send,
     clearChat,
     forgetFact,
+    keepPlan: (plan) => {
+      const s = latest.current;
+      commit({ ...s, profile: mergeProfile(s.profile, { adjustments: [plan] }) });
+    },
     forgetPlan,
     forgetAll,
   };

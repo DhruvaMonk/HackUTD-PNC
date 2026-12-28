@@ -150,7 +150,7 @@ export function InsightLine({ projection, scrub, show }: { projection: Projectio
     <p
       role="status"
       className={
-        "max-w-full rounded-full px-5 py-1.5 text-center text-[1.12rem] leading-snug text-white tabular-nums lining-nums " +
+        "max-w-full rounded-full px-4 py-1 text-center text-sm leading-snug text-white tabular-nums lining-nums " +
         GLASS +
         " " +
         materialize(show && !!insight)
@@ -161,7 +161,7 @@ export function InsightLine({ projection, scrub, show }: { projection: Projectio
   );
 }
 
-export type Tool = "track" | "crash" | "long" | "vault";
+export type Tool = "health" | "change" | "track" | "crash" | "long" | "vault";
 
 /** Opens the galaxy's tools: how Orbit did before, how you'd hold up, what decades do, and how data stays safe. */
 export function ToolButtons({
@@ -238,7 +238,7 @@ export function ControlCenter({
   const k = useSyncExternalStore(scrub.subscribe, scrub.get, scrub.get);
   const [mode, setMode] = useState<ForecastMode>("interpreted");
   const [info, setInfo] = useState<ForecastMode | null>(null);
-  const [folded, setCollapsed] = useState(false);
+  const [folded, setCollapsed] = useState(true);
   const collapsed = folded || tuck;
   const modeLocked = k <= 0;
 

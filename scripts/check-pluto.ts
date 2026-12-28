@@ -1,12 +1,17 @@
 ﻿import assert from "node:assert/strict";
 import { explicitUpdate } from "../src/lib/chat/explicit";
 import { emptyProfile, profileForPrompt } from "../src/lib/chat/profile";
+import { applyScenario } from "../src/lib/finance/scenario";
 import { getProjection } from "../src/lib/finance/pipeline";
 import { buildFinanceScene } from "../src/lib/finance/graph-data";
 
 async function check() {
   assert(!process.env.NVIDIA_API_KEY);
   const base = await getProjection();
+  const preview = applyScenario(base, {label:"Cut", deltas:[{category:"discretionary", amount:-100, cadence:"monthly", months:12}]});
+  const checking = (p: typeof base) => p.categories.find(c => c.key === "checking")!.forecast[11].value;
+  assert.equal(Math.round(checking(preview) - checking(base)), 1200);
+  assert.equal(Math.round(preview.summary.netWorth[12] - base.summary.netWorth[12]), 1200);
   const run = (text: string, profile = emptyProfile()) => explicitUpdate(text, profile, base.futureMonths)!;
   const rent = "my rent goes up to $1,500 in March";
   const first = run(rent).profile;

@@ -120,14 +120,14 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
   let mode: ForecastMode = "interpreted";
 
   // dollars along the whole time axis, per category
-  const series = new Map<string, { mid: number[]; lo: number[]; hi: number[]; base: number[] }>();
+  const series = new Map<string, { mid: number[]; lo: number[]; hi: number[] }>();
   for (const c of p.categories) {
     const h = c.history.slice(-hist);
     series.set(c.key, {
       mid: [...h, ...c.forecast.map((f) => f.value)],
       lo: [...h, ...c.forecast.map((f) => f.lo)],
       hi: [...h, ...c.forecast.map((f) => f.hi)],
-      base: [...h, ...c.baseline.map((f) => f.value)],
+
     });
   }
 
