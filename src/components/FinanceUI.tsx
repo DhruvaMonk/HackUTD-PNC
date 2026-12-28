@@ -72,6 +72,10 @@ export function Scrubber({
         materialize(show)
       }
     >
+      {k > 0 && mode !== "raw" && <div className="mb-1 text-center text-xs text-white/75">
+        Outline = today · Change since today
+        {scene.graphs.some(g => g.radiusAt(k) > 1.05) && " · Zoomed out to fit"}
+      </div>}
       <div className="flex items-center gap-3">
         <button
           onClick={() => {

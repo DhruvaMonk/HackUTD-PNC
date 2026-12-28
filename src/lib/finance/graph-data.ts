@@ -30,7 +30,7 @@ import {
 export const PLANET_MAX = 0.78;
 export const PLANET_MIN = 0.18;
 /** A "what if" or a crash may push a planet past the biggest normal one, up to this. */
-const PLANET_CAP = 1.05;
+const PLANET_CAP = 4;
 /**
  * Sizes are set by the months people look at. Scaling to the end of the ten-year forecast
  * made every planet tiny for the first two years, which is all the slider shows.

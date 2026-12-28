@@ -24,6 +24,10 @@ async function check() {
   assert.equal(housing.plans[0].change?.after, 1500);
   assert.deepEqual(run("My roommate’s rent is $1,500").profile, emptyProfile());
   const scene = buildFinanceScene(updated);
+  const card = scene.graphs.find(g => g.cat.key === "card")!;
+  const ratio = card.radiusFor(371336) / card.radiusFor(3264);
+  assert(Math.abs(ratio - 4.84) < 0.05);
+  console.log("Debt diameter ratio", ratio);
   scene.setMode("raw");
   for (const g of scene.graphs) assert.equal(g.shownAt(24), g.amountAt(0));
   for (const [message, kind] of [

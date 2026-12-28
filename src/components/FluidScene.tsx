@@ -410,7 +410,7 @@ function SimDriver({
               (row ? f.data.radiusFor(amountsAt(row, rewind.k).actual) : f.data.radiusAt(scrub.k)) / sim.tankBallRadius,
               0.2,
             ),
-            1.4,
+            8,
           )
         : ORBIT_PACKING;
       sim.setPacking(1 - (1 - orbitPacking) * gather);
@@ -682,6 +682,7 @@ function Interaction({
   const { camera, gl, scene } = useThree();
   const aspect = useThree((st) => st.size.width / st.size.height);
 
+  const extraZoom = useRef(0);
   const live = useRef({ fluids, dimming });
   useEffect(() => {
     live.current = { fluids, dimming };
@@ -905,7 +906,10 @@ function Interaction({
     // ---- camera: eases from framing the tank to framing the whole system ----
     const d0 = s.zoom[0].advance(dt);
     const d1 = s.zoom[1].advance(dt);
-    const dist = d0 + (d1 - d0) * e;
+    const largest = Math.max(0, ...live.current.fluids.map(f => f.sim.ballRadius));
+    const extra = Math.max(0, largest - 1.05) * 3;
+    extraZoom.current += (extra - extraZoom.current) * (1 - Math.exp(-dt * 5));
+    const dist = d0 + (d1 + extraZoom.current - d0) * e;
     const phi = s.phi[0] + (s.phi[1] - s.phi[0]) * e;
     tmp.target.copy(TANK_CENTER).lerp(SUN_CENTER, e);
     const sp = Math.sin(phi);
@@ -1726,7 +1730,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             track={track}
             rewind={rewind}
           />
-          <PlanetCores fluids={fluids} conductor={conductor} />
+          <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
           {!track && !overlay && realData && (
             <FocusRing fluids={fluids} projection={realData} scrub={scrub} conductor={conductor} />

@@ -11,7 +11,7 @@ import * as THREE from "three";
 import type { FluidEntry } from "@/lib/fluid-config";
 import { keyInsight } from "@/lib/finance/insight";
 import type { Projection } from "@/lib/finance/projection";
-import { compactUSD } from "@/lib/finance/scene-bridge";
+import { compactUSD, formatUSD } from "@/lib/finance/scene-bridge";
 import type { Scrub } from "@/lib/finance/scrub";
 import type { CategoryKey } from "@/lib/finance/synth";
 import { amountsAt, type TrackRecord } from "@/lib/finance/track-record";
@@ -28,9 +28,9 @@ const TAG_HEIGHT = 38;
 const arrived = (c: ViewTransition) => clamp01((c.p - 0.85) / 0.15);
 
 /** A lit core and a faint glow inside each cloud of dots, so planets read as bodies from far away. */
-export function PlanetCores({ fluids, conductor }: { fluids: FluidEntry[]; conductor: ViewTransition }) {
+export function PlanetCores({ fluids, conductor, scrub, past }: { scrub: Scrub; past: boolean; fluids: FluidEntry[]; conductor: ViewTransition }) {
   const refs = useRef<(THREE.Group | null)[]>([]);
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const a = arrived(conductor);
     fluids.forEach((f, i) => {
       const g = refs.current[i];
@@ -39,8 +39,11 @@ export function PlanetCores({ fluids, conductor }: { fluids: FluidEntry[]; condu
       if (!g.visible) return;
       g.position.set(f.sim.orbitX, f.sim.orbitY, f.sim.orbitZ);
       g.scale.setScalar(f.sim.ballRadius);
-      const [core, glow] = g.children as THREE.Mesh[];
-      (core.material as THREE.MeshLambertMaterial).opacity = a * 0.62;
+      const [core, glow, outline] = g.children as THREE.Mesh[];
+      outline.visible = !past && scrub.k > 0;
+      outline.quaternion.copy(camera.quaternion);
+      outline.scale.setScalar(f.data!.radiusAt(0) / Math.max(0.001, f.sim.ballRadius));
+      (core.material as THREE.MeshLambertMaterial).opacity = a * Math.min(0.92, 0.62 + Math.max(0, f.sim.ballRadius - 0.78) * 0.3);
       (glow.material as THREE.MeshBasicMaterial).opacity = a * 0.13;
     });
   });
@@ -55,6 +58,10 @@ export function PlanetCores({ fluids, conductor }: { fluids: FluidEntry[]; condu
           <mesh>
             <sphereGeometry args={[1.32, 32, 20]} />
             <meshBasicMaterial color={f.color} transparent side={THREE.BackSide} blending={THREE.AdditiveBlending} depthWrite={false} fog={false} />
+          </mesh>
+          <mesh renderOrder={6}>
+            <ringGeometry args={[0.979, 1.021, 80]} />
+            <meshBasicMaterial color="#e7f8ff" transparent opacity={0.84} depthTest={false} depthWrite={false} fog={false} />
           </mesh>
         </group>
       ))}
@@ -258,15 +265,19 @@ export function LabelTracker({
       const row = track?.rows.find((r) => r.key === f.data!.key);
       // in the track record, say the guess out loud too: small gaps are hard to see
       const now = row && amountsAt(row, rewind.k);
-      const text = now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : compactUSD(f.data.shownAt(scrub.k));
+      const value = f.data.shownAt(scrub.k);
+      const diff = Math.round(value) - Math.round(f.data.amountAt(0));
+      const good = (f.data.cat.kind === "balance" || f.data.cat.kind === "inflow") === (diff > 0);
+      const change = scrub.k > 0 ? "  " + (diff > 0 ? "+" : diff < 0 ? "−" : "") + formatUSD(Math.abs(diff)) : "";
+      const text = now ? `${compactUSD(now.actual)}, guessed ${compactUSD(now.guess)}` : formatUSD(value) + change;
       if (amount && amount.textContent !== text) amount.textContent = text;
-      if (amount) amount.style.color = row ? VERDICT_COLOR[row.verdict] : "";
+      if (amount) amount.style.color = row ? VERDICT_COLOR[row.verdict] : !diff ? "" : good ? "#91f4cc" : "#ffb4ab";
     });
     // when two planets pass each other, the lower name slides down instead of printing over the other
     placed.sort((p, q) => p.y - q.y);
     placed.forEach((t, i) => {
       for (const o of placed.slice(0, i))
-        if (Math.abs(o.x - t.x) < (track ? 135 : 84) && t.y - o.y < TAG_HEIGHT) t.y = o.y + TAG_HEIGHT;
+        if (Math.abs(o.x - t.x) < (track ? 135 : 145) && t.y - o.y < TAG_HEIGHT) t.y = o.y + TAG_HEIGHT;
       t.el.style.transform = `translate(-50%, 0) translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px)`;
     });
   });

@@ -38,7 +38,8 @@ export default function FlatPlanets({
   const k = useSyncExternalStore(scrub.subscribe, scrub.get, scrub.get);
   const m = useSyncExternalStore(rewind.subscribe, rewind.get, rewind.get);
   useEffect(() => onReady?.(), [onReady]);
-  const SIZE = 150; // px across for the biggest planet
+  const SIZE = 150;
+  const largest = Math.max(PLANET_MAX, ...fluids.map(f => f.data?.radiusAt(k) ?? 0)); // px across for the biggest planet
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 px-6 pb-40 pt-24 text-white">
       <ul className="flex max-w-3xl flex-wrap items-center justify-center gap-x-8 gap-y-5">
@@ -47,20 +48,22 @@ export default function FlatPlanets({
           const row = track?.rows.find((r) => r.key === f.data!.key);
           const past = row && amountsAt(row, m);
           const amount = past ? past.actual : f.data.shownAt(k);
-          const px = (r: number) => (r / PLANET_MAX) * SIZE;
+          const px = (r: number) => (r / largest) * SIZE;
+          const diff = Math.round(amount) - Math.round(f.data.amountAt(0));
           const d = px(f.data.radiusFor(amount));
           const g = past && row ? px(f.data.radiusFor(past.guess)) : 0;
           return (
             <li key={f.id} className="flex w-36 flex-col items-center gap-1.5 text-center">
               <span className="relative flex items-center justify-center" style={{ height: SIZE * 0.92, width: SIZE }}>
                 <span className="rounded-full" style={{ width: d, height: d, background: `radial-gradient(circle at 35% 30%, #fff8, ${f.color} 45%)` }} />
+                {!past && k > 0 && <span className="absolute rounded-full border border-white/80" style={{width: px(f.data.radiusAt(0)), height: px(f.data.radiusAt(0))}} />}
                 {past && row && (
                   <span className="absolute rounded-full border-2" style={{ width: g, height: g, borderColor: VERDICT_COLOR[row.verdict] }} />
                 )}
               </span>
               <span className="text-[1.05rem] leading-tight">
                 {f.data.label}
-                <span className="block tabular-nums text-white/65">{formatUSD(amount)}</span>
+                <span className="block tabular-nums text-white/65">{formatUSD(amount)}{!past && k > 0 && " " + (diff > 0 ? "+" : "") + formatUSD(diff)}</span>
               </span>
             </li>
           );
