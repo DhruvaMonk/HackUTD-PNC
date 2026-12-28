@@ -1,5 +1,6 @@
 "use client";
 
+import { sampleHoldings } from "@/lib/sample-holdings";
 import { useEffect, useSyncExternalStore } from "react";
 import type { FinanceGraph, FinanceScene } from "@/lib/finance/graph-data";
 import type { ModelInfo } from "@/lib/finance/projection";
@@ -33,6 +34,7 @@ const BAD = "text-rose-300";
  * It opens from the legend in both views.
  */
 export default function CategoryPanel({
+  showHoldings,
   hypothetical, undo,
   open,
   graph,
@@ -43,6 +45,7 @@ export default function CategoryPanel({
 }: {
   hypothetical: boolean;
   undo: (id: string) => void;
+  showHoldings?: boolean;
   open: boolean;
   graph: FinanceGraph;
   /** The planet's actual colour: the legend's, which the user can change. */
@@ -65,6 +68,7 @@ export default function CategoryPanel({
   const then = graph.shownAt(k);
   const range = raw ? { lo: now, hi: now } : graph.rangeAt(k);
   const change = then - now;
+  const holdings = showHoldings ? sampleHoldings(cat.key,then) : [];
   // for money you owe or spend, more is worse; for money you have or earn, more is better
   const upIsGood = cat.kind === "balance" || cat.kind === "inflow";
   const tone = Math.abs(change) < 1 ? "text-white/60" : change > 0 === upIsGood ? GOOD : BAD;
@@ -116,6 +120,11 @@ export default function CategoryPanel({
           <button className="mt-2 underline" onClick={() => undo(change.id)}>Undo</button>
         </section>
       ))}
+      {holdings.length>0 && <div className="mb-3 rounded-xl bg-white/5 p-3 text-sm">
+        <p className="mb-1">Synthetic holding moons</p>
+        <ul>{holdings.map(h=><li key={h.label} className="flex justify-between" style={{color:h.color}}>{h.label} <span>{formatUSD(h.amount)}</span></li>)}</ul>
+        <p className="mt-1 text-white/65">These parts add up to the planet balance.</p>
+      </div>}
       <dl className="relative space-y-2 text-[1.05rem]">
         <div className="flex items-baseline justify-between">
           <dt className="text-white/60">Today</dt>

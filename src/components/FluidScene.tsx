@@ -59,6 +59,7 @@ import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
 import { PlansAndGuide } from "./PlansAndGuide";
+import { HoldingMoons } from "./HoldingMoons";
 import { SampleFeed } from "./SampleFeed";
 import { replaySampleFeed } from "@/lib/sample-feed";
 import { ManualUniverse } from "./ManualUniverse";
@@ -1967,6 +1968,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             track={track}
             rewind={rewind}
           />
+          {!manual && panelOpen && !inGraph && selected?.data && <HoldingMoons fluid={selected} scrub={scrub} conductor={conductor} />}
           <PhysicsEffects fluids={fluids} scrub={scrub} conductor={conductor} haze={haze} crash={!!crash} />
           <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
@@ -2168,6 +2170,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
       {selected.data && scene ? (
         <CategoryPanel
+          showHoldings={!manual && !inGraph}
           hypothetical={!!overlay}
           undo={companion.forgetPlan}
           open={panelOpen}
