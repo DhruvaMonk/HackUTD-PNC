@@ -17,6 +17,8 @@ import { screen } from "../nemotron/guard";
 import { verifyObservations, userTextsOf } from "../chat/profile";
 import type { ChatBrief, ChatMessage, FinanceFact, Observation, Profile } from "../chat/types";
 import { profileForPrompt } from "../chat/profile";
+import { openingMessages } from "../chat/relay";
+import { unavailableReply } from "../chat/unavailable-reply";
 import { ChatTurn } from "./chat-schemas";
 
 const SYSTEM = `You are "Pluto", a warm, curious companion inside a personal-finance visualizer. The user sees their money drawn as graphs and planets. You help them understand it, and you get to know them.
@@ -36,7 +38,8 @@ HOW YOU TREAT THEM (hard rules)
 - The overseer's BRIEF is guidance on what is worth exploring now, not a script. Follow the conversation first; if they bring up something else, go with that.
 
 WHAT YOU REPORT
-Besides your reply, report what you learned. "observations" lists things the user actually said about themselves in their messages, never guesses. For each: "kind", a short statement in the third person (for example "Works part-time at the campus library"), "evidence" which is an exact quote copied from the user's words, and "confidence" from 0 to 1. If they said nothing new about themselves, return an empty list. "askedAbout" is a few words naming the topic of the question you just asked, or "".
+Use a relevant saved habit or goal to tailor your explanation and next question. Never infer traits. Classify a confirmed financial change as an event.
+Besides your reply, report what you learned. "observations" lists things the user actually said about themselves in their messages, never guesses. For each: "kind" (character, habit, priority, goal, constraint, event, or preference), "statement" (a short statement in the third person (for example "Works part-time at the campus library"), "evidence" which is an exact quote copied from the user's words, and "confidence" from 0 to 1. If they said nothing new about themselves, return an empty list. "askedAbout" is a few words naming the topic of the question you just asked, or "".
 
 Reply with JSON: {"reply": string, "observations": [...], "askedAbout": string}.`;
 
@@ -69,11 +72,13 @@ export type ChatResult = {
   askedAbout: string;
   /** Whether a draft had to be rewritten: for transparency, not shown by default. */
   safety: "ok" | "rewritten" | "fallback";
+  safetyReason?: "checker_unavailable" | "draft_rejected";
   record: CallRecord;
 };
 
 export async function chat(input: {
   mode: "greet" | "reply";
+  isFirstTimeUser?: boolean;
   brief: ChatBrief | null;
   /** The finance facts the overseer allowed. These are the only numbers Pluto may use. */
   facts: FinanceFact[];
@@ -83,7 +88,9 @@ export async function chat(input: {
   const task =
     input.mode === "greet"
       ? "This is the very start. Greet them briefly and warmly in your own words, then ask one easy, open question about THEM as a person (what a typical week looks like, or what they are hoping their money can do for them), not for a number. Do not list what you can do."
-      : "Reply to the user's last message.";
+      : input.isFirstTimeUser
+        ? "Respond to the last message, then ask one calm question about their habits, what feels comfortable, or their goals. Ask about preferences they can describe. Do not infer or score their personality."
+        : "Answer the last question or life update directly first. Use two to four concise sentences. Ask one light follow-up only if it helps.";
 
   const base =
     `BRIEF FROM THE OVERSEER:\n${briefText(input.brief)}\n\n` +
@@ -106,6 +113,17 @@ export async function chat(input: {
   let { data, record } = await draft("");
   let safety: ChatResult["safety"] = "ok";
 
+  const unavailable = (): ChatResult => ({
+    reply: input.mode === "greet"
+      ? openingMessages(!!input.isFirstTimeUser).map(message=>message.content).join("\n\n")
+      : unavailableReply(input.messages.at(-1)?.content ?? ""),
+    observations: [],
+    askedAbout: "",
+    safety: "fallback",
+    safetyReason: "checker_unavailable",
+    record,
+  });
+
   // 2. directive wording -> one rewrite as options
   const pushy = DIRECTIVE.exec(data.reply);
   if (pushy) {
@@ -119,23 +137,25 @@ export async function chat(input: {
   // own finances here, and that must not be flagged as private data)
   const neutral = "The user is talking about their own personal finances.";
   let verdict = await screen(neutral, data.reply);
+  if (verdict.unavailable) return unavailable();
   if (!verdict.safe) {
     safety = "rewritten";
     ({ data, record } = await draft(
       "Your previous draft was flagged as unsafe financial advice. Rewrite it with no specific product, no promised return, and no certainty about the future; keep it to understanding and options.",
     ));
     verdict = await screen(neutral, data.reply);
+    if (verdict.unavailable) return unavailable();
     if (!verdict.safe || DIRECTIVE.test(data.reply)) {
       safety = "fallback";
-      data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
+      data = { reply: FALLBACK, observations: [], askedAbout: "" };
     }
   } else if (DIRECTIVE.test(data.reply)) {
     // the rewrite was still directive: fall back rather than push
     safety = "fallback";
-    data = { reply: FALLBACK, observations: data.observations, askedAbout: "" };
+    data = { reply: FALLBACK, observations: [], askedAbout: "" };
   }
 
   // an observation only counts if its quote is something the user really said
   const observations = verifyObservations(data.observations.slice(0, 5), userTextsOf(input.messages));
-  return { reply: data.reply, observations, askedAbout: data.askedAbout, safety, record };
+  return { reply: data.reply, observations, askedAbout: data.askedAbout, safety, safetyReason: safety === "fallback" ? "draft_rejected" : undefined, record };
 }

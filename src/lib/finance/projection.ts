@@ -15,6 +15,7 @@ import type { CallRecord } from "../nemotron/client";
 import { combineDeltas, isFlow } from "./adjust";
 import { evidence, fit, project, type FitSpec } from "./forecast";
 import type { CategoryKey, CategorySpec, Persona } from "./synth";
+import type { TrackRecord } from "./track-record";
 
 export type ChoiceSource = "nemotron" | "heuristic";
 
@@ -44,7 +45,7 @@ export type CategoryProjection = {
   /** Plain-language reading of where this is heading, built from the numbers. */
   insight: string;
   /** Plans from the chat that are included in this forecast (what the user told us). */
-  plans: { note: string; evidence: string }[];
+  plans: { note: string; evidence: string; change?: { id: string; before: number; after: number; month: number } }[];
 };
 
 export type Summary = {
@@ -82,6 +83,8 @@ export type Projection = {
    * numbers themselves are always computed live from the current history and plans.
    */
   stale: boolean;
+  /** How the last forecast did against months it never saw; null when there isn't enough history. */
+  track: TrackRecord | null;
 };
 
 /** A model's pick for one category, however it was made. */
@@ -179,7 +182,7 @@ function insightFor(
 // building the projection
 // ---------------------------------------------------------------------------
 
-const ASSETS: CategoryKey[] = ["checking", "savings", "retirement"];
+const ASSETS: CategoryKey[] = ["checking", "savings", "retirement", "crypto"];
 const SPENDING: CategoryKey[] = ["housing", "essentials", "discretionary", "subscriptions"];
 
 /**
@@ -230,7 +233,7 @@ export function buildProjection(
   persona: Persona,
   horizon: number,
   choices: Partial<Record<CategoryKey, Choice>>,
-  meta: { version: string; generatedAt: string; note?: string; stale?: boolean },
+  meta: { version: string; generatedAt: string; note?: string; stale?: boolean; track?: TrackRecord | null },
   adjustments: ForecastAdjustment[] = [],
 ): Projection {
   const incomeNow = persona.series.income?.[persona.series.income.length - 1] ?? 0;
@@ -262,9 +265,16 @@ export function buildProjection(
     const d = deltas[spec.key];
     const forecast = shifted(raw, d);
     const baseline = shifted(rawBase, d);
-    const plans = adjustments
+    const plans: CategoryProjection["plans"] = adjustments
       .filter((a) => a.category === spec.key)
-      .map((a) => ({ note: a.note, evidence: a.evidence }));
+      .map((a) => {
+        const i = a.startOffset - 1;
+        const remaining = adjustments.filter(p => p.id !== a.id);
+        const without = combineDeltas(remaining, baselines, horizon)[spec.key];
+        const before = Math.max(0, raw[i].value + (without?.[i] ?? 0));
+        return { note: a.note, evidence: a.evidence,
+          change: { id: a.id, month: a.startOffset, before, after: forecast[i].value } };
+      });
     if (spec.key === "checking" && hasFlowPlan)
       plans.push({ note: "Carries the net effect of your income and spending plans", evidence: "" });
 
@@ -309,5 +319,6 @@ export function buildProjection(
     baselineSummary,
     agent: { live, note: meta.note },
     stale: meta.stale ?? false,
+    track: meta.track ?? null,
   };
 }

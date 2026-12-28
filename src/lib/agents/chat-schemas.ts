@@ -1,5 +1,6 @@
 /** Structured outputs for the chatbot and the overseer. Nothing here is trusted until code checks it. */
 import * as z from "zod";
+import { redact } from "../privacy";
 
 export const CATEGORY_KEYS = [
   "income",
@@ -28,7 +29,13 @@ export const ChatTurn = z.object({
   reply: z.string().min(1).max(1500),
   // Limits on model output are generous on purpose, and code trims to the real caps:
   // a verbose answer must never be able to fail a whole call (it did, twice, in testing).
-  observations: z.array(ObservationSchema).max(12).default([]),
+  observations: z.preprocess(value => {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 12).flatMap(item => {
+      const parsed = ObservationSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
+  }, z.array(ObservationSchema)),
   /** A few words naming the topic of the question just asked, or "". */
   askedAbout: z.string().max(120).default(""),
 });
@@ -86,7 +93,7 @@ export const StoredAdjustment = z.object({
   id: z.string().max(40),
   category: z.enum(CATEGORY_KEYS),
   kind: z.enum(["level_shift", "one_off", "recurring"]),
-  startOffset: z.number().int().min(1).max(24),
+  startOffset: z.number().int().min(1).max(120),
   everyMonths: z.number().int().min(1).max(12),
   amount: z.number().positive().max(10_000_000),
   direction: z.enum(["increase", "decrease"]),
@@ -122,5 +129,5 @@ export const StoredBrief = z.object({
 });
 
 export const MessagesSchema = z
-  .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) }))
+  .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000).transform((t) => redact(t).text) }))
   .max(60);

@@ -9,6 +9,7 @@
  * Every dollar figure here is computed, never generated.
  */
 
+import { checkingEffect, isFlow } from "./adjust";
 import { summaryOf, type CategoryProjection, type Projection } from "./projection";
 import type { CategoryKey } from "./synth";
 
@@ -84,6 +85,20 @@ export function applyScenario(base: Projection, s: Scenario): Projection {
     baseline: edit(c.baseline, c),
   }));
 
+  const checking = categories.find(c => c.key === "checking");
+  if (checking) {
+    for (const field of ["forecast", "baseline"] as const) {
+      const impact = new Array<number>(horizon).fill(0);
+      categories.forEach((cat, index) => {
+        if (!isFlow(cat.key)) return;
+        const changes = cat[field].map((row, i) => row.value - base.categories[index][field][i].value);
+        checkingEffect(cat.key, changes).forEach((v, i) => { impact[i] += v; });
+      });
+      checking[field].forEach((row, i) => {
+        for (const key of ["lo", "value", "hi"] as const) row[key] = Math.max(0, row[key] + impact[i]);
+      });
+    }
+  }
   return {
     ...base,
     // a distinct version so the scene/fluids re-read this instead of the real one

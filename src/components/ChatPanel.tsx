@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { sfxReceive, sfxSend } from "@/lib/sfx";
+import { ONBOARDING_HELLO, ONBOARDING_INVITE, ONBOARDING_QUESTION, ONBOARDING_LATER } from "@/lib/chat/relay";
 import { Typewriter, stripWakeWord } from "./FinanceUI";
+import { PlansAndGuide } from "./PlansAndGuide";
 import { Divider } from "./Ornaments";
 import type { Companion } from "./useCompanion";
 import { FOCUS, GLASS, PRESS, collapsible, materialize } from "./ui";
@@ -54,10 +56,21 @@ export default function ChatPanel({
 }) {
   const { messages, busy, error, notice, profile, brief } = companion;
   const [draft, setDraft] = useState("");
+  const [guide, setGuide] = useState(() => {
+    try { return !localStorage.getItem("orbit-guide-dismissed"); } catch { return true; }
+  });
   const [showLearned, setShowLearned] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   // messages already in the log when the app opened were read before; new ones type out
-  const [restored] = useState(messages.length);
+  const [restored] = useState(() => new Set(messages));
+  const [completedOnboardingMessage, setCompletedOnboardingMessage] = useState<(typeof messages)[number]>();
+  const newest = messages.at(-1);
+  const scripted = (text: string) => text===ONBOARDING_INVITE || text===ONBOARDING_QUESTION || text===ONBOARDING_LATER;
+  const finishScriptedMessage = (message: (typeof messages)[number]) => {
+    setCompletedOnboardingMessage(current=>current===message ? current : message);
+    end.current?.scrollIntoView({block:"end",behavior:"smooth"});
+  };
+  const typingOnboarding = !!newest && scripted(newest.content) && !restored.has(newest) && completedOnboardingMessage!==newest;
   const seen = useRef(messages.length);
 
   useEffect(() => {
@@ -82,7 +95,7 @@ export default function ChatPanel({
     // "Pluto, ..." is fine to say; the wake word is not part of the message
     const t = stripWakeWord(draft).trim();
     // Enter must obey the same rule as the Send button: one turn at a time
-    if (!t || busy === "thinking") return;
+    if (!t || busy !== "idle" || typingOnboarding) return;
     setDraft("");
     sfxSend();
     companion.send(t);
@@ -113,7 +126,7 @@ export default function ChatPanel({
         <PlutoGlyph size={30} />
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold leading-none tracking-[-0.01em]">Pluto</h2>
-          <p className="mt-1 text-sm text-white/45">Here to listen and explain, never to push</p>
+          <p className="mt-1 text-sm text-white/45">Here to listen and explain.</p>
         </div>
         <button
           onClick={() => setShowLearned((v) => !v)}
@@ -145,6 +158,16 @@ export default function ChatPanel({
       </div>
 
       {/* what has been learned: visible, and removable */}
+      <div className="px-4 pb-1 text-white/80">
+        <PlansAndGuide plans={profile.adjustments} remove={companion.forgetPlan} />
+        {guide && <div className="mt-2 flex items-start gap-3 rounded-xl bg-white/5 p-2 text-xs">
+          <p className="min-w-0">Zoom into a sun, move the timeline, or ask Pluto to preview a change.</p>
+          <button type="button" className="shrink-0 underline" onClick={() => {
+            try { localStorage.setItem("orbit-guide-dismissed","1"); } catch {}
+            setGuide(false);
+          }}>Got it</button>
+        </div>}
+      </div>
       <div className={collapsible(showLearned)} inert={!showLearned}>
         <div className="min-h-0 overflow-hidden">
           <div className="max-h-56 overflow-y-auto border-y border-white/10 px-5 py-3 text-[0.95rem] [scrollbar-width:thin]">
@@ -170,10 +193,10 @@ export default function ChatPanel({
                 {profile.adjustments.map((a) => (
                   <li key={a.id} className="flex items-start gap-2">
                     <span className="mt-0.5 shrink-0 rounded-full border border-white/25 px-1.5 text-[0.7rem] uppercase tracking-wide text-white/60">
-                      In forecast
+                      Plan
                     </span>
                     <span className="min-w-0 flex-1 leading-snug text-white/85" title={`You said: “${a.evidence}”`}>
-                      {a.note}
+                      {a.evidence}
                     </span>
                     <button
                       onClick={() => companion.forgetPlan(a.id)}
@@ -190,7 +213,7 @@ export default function ChatPanel({
                       {KIND_LABEL[f.kind] ?? f.kind}
                     </span>
                     <span className="min-w-0 flex-1 leading-snug text-white/75" title={`You said: “${f.evidence}”`}>
-                      {f.statement}
+                      {f.evidence}
                     </span>
                     <button
                       onClick={() => companion.forgetFact(f.id)}
@@ -231,15 +254,17 @@ export default function ChatPanel({
                   : "rounded-bl-md border border-white/10 bg-white/[0.07] text-white/90")
               }
             >
-              {m.role === "assistant" && i >= restored ? (
-                <Typewriter key={m.content} text={m.content} />
+              {m.role === "assistant" && !restored.has(m) && m.content!==ONBOARDING_HELLO ? (
+                <Typewriter key={m.content} text={m.content}
+                  intervalMs={scripted(m.content) ? 18 : undefined}
+                  onComplete={newest===m && scripted(m.content) ? () => finishScriptedMessage(m) : undefined} />
               ) : (
                 m.content
               )}
             </p>
           </div>
         ))}
-        {busy === "thinking" && (
+        {busy !== "idle" && (
           <div className="flex justify-start" aria-label="Pluto is typing">
             <span className="flex gap-1 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.07] px-3.5 py-3">
               {[0, 150, 300].map((d) => (
@@ -268,7 +293,7 @@ export default function ChatPanel({
         {messages.length > 0 && (
           <button
             onClick={() => companion.clearChat()}
-            disabled={busy === "thinking"}
+            disabled={busy !== "idle"}
             title="Clear this conversation (what Pluto has learned stays)"
             className={
               "shrink-0 rounded-full px-2.5 py-0.5 text-white/55 enabled:hover:bg-white/10 " +
@@ -291,7 +316,7 @@ export default function ChatPanel({
           onKeyDown={onKeyDown}
           rows={2}
           maxLength={1500}
-          placeholder="Say anything. Skip anything."
+          placeholder="Ask Pluto"
           aria-label="Message to Pluto"
           className={
             "min-w-0 flex-1 resize-none select-text rounded-2xl border border-white/[0.16] bg-black/30 px-3.5 py-2 " +
@@ -301,7 +326,7 @@ export default function ChatPanel({
         />
         <button
           type="submit"
-          disabled={!draft.trim() || busy === "thinking"}
+          disabled={!draft.trim() || busy !== "idle" || typingOnboarding}
           aria-label="Send"
           className={
             "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/90 text-[#0b1226] " +
@@ -316,9 +341,6 @@ export default function ChatPanel({
           </svg>
         </button>
       </form>
-      <p className="px-5 pb-3 text-center text-[0.75rem] text-white/30">
-        An AI, not a financial advisor. You decide everything.
-      </p>
     </section>
   );
 }

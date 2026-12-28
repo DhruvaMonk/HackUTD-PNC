@@ -60,7 +60,7 @@ export function parseAmounts(text: string): number[] {
 
 /** The amount must literally be in the quote: the model cannot make a figure up. */
 export function quoteSupportsAmount(evidence: string, amount: number) {
-  return parseAmounts(evidence).some((v) => Math.abs(v - amount) <= Math.max(0.01 * amount, 0.5));
+  return parseAmounts(evidence).some((v) => v === amount);
 }
 
 /** What a model proposed, before it has been checked. `startMonth` is a label like "Mar 2027". */
@@ -88,6 +88,8 @@ export function validateAdjustment(
   futureMonths: string[],
   knownCategories: readonly string[],
 ): { ok: true; adjustment: ForecastAdjustment } | { ok: false; reason: string } {
+  if (userTexts.some(t => /\b(?:roommate['’]s|what if|suppose|imagine|not getting|never mind)\b/i.test(t)))
+    return { ok: false, reason: "this isn't a confirmed change to your own money" };
   if (!knownCategories.includes(draft.category)) return { ok: false, reason: "unknown category" };
   const idx = futureMonths.indexOf(draft.startMonth);
   if (idx < 0) return { ok: false, reason: `month "${draft.startMonth}" is outside the forecast` };

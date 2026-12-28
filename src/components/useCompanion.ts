@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
+import { StoredProfile } from "@/lib/agents/chat-schemas";
+import { explicitSoftFacts, onboardingComplete, onboardingReadiness, openingMessages, preferenceReply, reconcileTurn, RelayPatch, ONBOARDING_INVITE, ONBOARDING_LATER, ONBOARDING_QUESTION } from "@/lib/chat/relay";
+import { DirectorTopic } from "@/lib/director";
+import { routeMove, type Move } from "@/lib/galaxy";
+import { explicitUpdate } from "@/lib/chat/explicit";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
 import type { Scenario } from "@/lib/finance/scenario";
+import { redact, redactionNotice } from "@/lib/privacy";
 import type { CategoryKey, PersonaId } from "@/lib/finance/synth";
 import type {
   ChatBrief,
@@ -14,12 +20,14 @@ import type {
 } from "@/lib/chat/types";
 
 const STORAGE_KEY = "finance-companion-v1";
-/** A brief older than this is refreshed when the chat is opened. */
-const BRIEF_MAX_AGE_MS = 10 * 60_000;
 
-type Stored = { profile: Profile; messages: ChatMessage[]; brief: ChatBrief | null };
+type Stored = {
+  profile: Profile; messages: ChatMessage[]; brief: ChatBrief | null;
+  onboardingTurns: number; hasCompletedOnboarding: boolean;
+  onboardingStage: "ask" | "active" | "later";
+};
 
-const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null });
+const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null, onboardingTurns:0, hasCompletedOnboarding:false, onboardingStage:"ask" });
 
 /** What Pluto knows lives in this browser only (the server keeps nothing). */
 function load(): Stored {
@@ -28,7 +36,12 @@ function load(): Stored {
     if (!raw) return blank();
     const s = JSON.parse(raw) as Partial<Stored>;
     if (!s.profile || !Array.isArray(s.profile.facts) || !Array.isArray(s.profile.adjustments)) return blank();
+    const acceptedTurns = Array.isArray(s.messages) ? s.messages.filter(m=>m.role==="user").length : 0;
+    const turns = Number.isInteger(s.onboardingTurns) ? Math.max(0, Math.min(4,s.onboardingTurns!)) : Math.min(4,acceptedTurns);
     return {
+      onboardingTurns: turns,
+      onboardingStage: s.onboardingStage === "active" || s.onboardingStage === "later" ? s.onboardingStage : turns>0 ? "active" : "ask",
+      hasCompletedOnboarding: onboardingComplete(s.hasCompletedOnboarding === true,turns,s.profile),
       profile: { ...emptyProfile(), ...s.profile },
       messages: Array.isArray(s.messages) ? s.messages : [],
       brief: s.brief ?? null,
@@ -59,6 +72,9 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 /** What Pluto can do to the scene besides talk: conjure a what-if, or reorder the orbits. */
 export type SceneActions = {
+  direct: (topic: DirectorTopic) => boolean;
+  preview: (move: Move) => string;
+  months: () => string[];
   persona: PersonaId;
   onScenario: (s: Scenario) => void;
   onPriority: (order: CategoryKey[]) => void;
@@ -93,6 +109,7 @@ export type Companion = {
   /** Empty the conversation (what Pluto has learned stays), and Pluto says hello again. */
   clearChat: () => Promise<void>;
   forgetFact: (id: string) => void;
+  keepPlan: (plan: ForecastAdjustment) => void;
   forgetPlan: (id: string) => void;
   forgetAll: () => void;
 };
@@ -115,6 +132,7 @@ export function useCompanion(actions: SceneActions): Companion {
   // the latest state for async work, which would otherwise see a stale copy
   const latest = useRef(state);
   const opening = useRef(false);
+  const greeted = useRef(false);
   const sending = useRef(false);
   const chain = useRef<Promise<void>>(Promise.resolve());
   // the scene's current persona and handlers, for async work that outlives a render
@@ -139,6 +157,7 @@ export function useCompanion(actions: SceneActions): Companion {
           const r = await post<{
             profile: Profile;
             brief: ChatBrief;
+            relay: unknown;
             added: ForecastAdjustment[];
             rejected: { note: string; reason: string }[];
           }>("/api/overseer", {
@@ -149,12 +168,23 @@ export function useCompanion(actions: SceneActions): Companion {
             askedAbout,
             persona: scene.current.persona,
           });
-          commit({ ...latest.current, profile: r.profile, brief: r.brief });
+          if (latest.current.profile !== s.profile) return;
+          const next = latest.current;
+          const received = RelayPatch.safeParse(r.relay);
+          const profile = StoredProfile.safeParse(r.profile);
+          if (!profile.success) { setError("I couldn't verify the account change."); return; }
+          const verified = reconcileTurn(s.profile,profile.data,s.messages.filter(m=>m.role==="user").at(-1)?.content ?? "");
+          if (!received.success || JSON.stringify(received.data.stateMutations)!==JSON.stringify(verified.stateMutations)) {
+            setError("I couldn't verify the account change.");
+            return;
+          }
+          commit({ ...next, profile: profile.data, brief: r.brief,
+            hasCompletedOnboarding:onboardingComplete(next.hasCompletedOnboarding,next.onboardingTurns,profile.data) });
           if (r.added.length) setNotice(`Added to your forecast: ${r.added.map((a) => a.note).join("; ")}`);
           else if (r.rejected.length)
             setNotice(`I didn’t apply “${r.rejected[0].note}” (${r.rejected[0].reason}).`);
         } catch {
-          // the overseer failing must not break the conversation; it will catch up next turn
+          setError("I couldn't save that. Try again.");
         } finally {
           setBusy(sending.current ? "thinking" : "idle");
         }
@@ -164,58 +194,94 @@ export function useCompanion(actions: SceneActions): Companion {
   );
 
   const open = useCallback(async () => {
-    if (opening.current) return;
+    if (opening.current || sending.current || (greeted.current && latest.current.messages.length)) return;
     opening.current = true;
+    greeted.current = true;
+    setBusy("thinking");
     setError(null);
+    const current = latest.current;
+    const first = !current.hasCompletedOnboarding && current.onboardingStage === "ask";
+    const lines = first && current.messages.at(-1)?.content === ONBOARDING_INVITE ? [] : openingMessages(first);
     try {
-      let s = latest.current;
-      const stale = !s.brief || Date.now() - Date.parse(s.brief.createdAt) > BRIEF_MAX_AGE_MS;
-      if (stale || s.messages.length === 0) {
-        setBusy("thinking");
-        const { brief } = await post<{ brief: ChatBrief }>("/api/overseer", {
-          action: "brief",
-          profile: s.profile,
-          messages: s.messages.slice(-12),
-          persona: scene.current.persona,
-        });
-        s = { ...latest.current, brief };
-        commit(s);
+      for (const line of lines) {
+        const current = latest.current;
+        commit({...current,messages:[...current.messages,line]});
+        if (lines.length > 1 && line === lines[0]) await new Promise(resolve=>setTimeout(resolve,1300));
       }
-      if (latest.current.messages.length === 0) {
-        setBusy("thinking");
-        const r = await post<{ reply: string; askedAbout: string }>("/api/chat", {
-          mode: "greet",
-          messages: [],
-          profile: s.profile,
-          brief: s.brief,
-          persona: scene.current.persona,
-        });
-        const cur = latest.current;
-        commit({
-          ...cur,
-          // never replace a conversation that has already started while the hello was loading
-          messages: cur.messages.length ? cur.messages : [{ role: "assistant", content: r.reply }],
-          profile: mergeProfile(cur.profile, { asked: r.askedAbout || undefined }),
-        });
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn’t reach Pluto.");
     } finally {
-      setBusy("idle");
       opening.current = false;
+      setBusy("idle");
     }
   }, [commit]);
 
   const send = useCallback(
     async (text: string) => {
-      const t = text.trim();
-      if (!t || sending.current) return;
+      // before anything else: private details never reach storage, our server or NVIDIA
+      const { text: t, removed } = redact(text.trim());
+      if (!t || sending.current || opening.current) return;
       sending.current = true;
       setError(null);
-      setNotice(null);
+      setNotice(redactionNotice(removed));
       try {
-        commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
+        const previous = latest.current;
+        const awaiting = !previous.hasCompletedOnboarding && previous.onboardingStage === "ask";
+        const deferred = !previous.hasCompletedOnboarding && previous.onboardingStage === "later";
+        const readiness = awaiting || deferred ? onboardingReadiness(t,deferred) : null;
+        if (readiness) {
+          commit({...previous,onboardingStage:readiness === "ready" ? "active" : "later",
+            messages:[...previous.messages,{role:"user",content:t},
+              {role:"assistant",content:readiness === "ready" ? ONBOARDING_QUESTION : ONBOARDING_LATER}]});
+          return;
+        }
+        const firstTime = !previous.hasCompletedOnboarding && previous.onboardingStage === "active";
+        const facts = explicitSoftFacts(t);
+        const profile = facts.length ? mergeProfile(previous.profile,{newFacts:facts}) : previous.profile;
+        const turns = firstTime ? Math.min(4,previous.onboardingTurns+1) : previous.onboardingTurns;
+        const turn = reconcileTurn(previous.profile,profile,t);
+        commit({...previous, profile, onboardingTurns:turns, onboardingStage:awaiting ? "later" : previous.onboardingStage,
+          hasCompletedOnboarding:onboardingComplete(previous.hasCompletedOnboarding,turns,profile),
+          messages:[...previous.messages,{role:"user",content:t}]});
         setBusy("thinking");
+
+        let topic = turn.agentRelay.director;
+        if (!topic && turn.agentRelay.forecaster.incomeStressWeight===2 && /\bshow me\b.*\b(?:risk|stress|cash buffer)\b/i.test(t)) topic = "income-loss";
+        if (!topic && /^show me\b/i.test(t)) {
+          try {
+            const r = await post<{ topic: unknown }>("/api/director", {question:t.slice(0,500)});
+            const parsed = DirectorTopic.safeParse(r.topic);
+            if (parsed.success) topic = parsed.data;
+          } catch { /* normal chat still works */ }
+        }
+        if (topic && scene.current.direct(topic)) {
+          const cur = latest.current;
+          commit({...cur, messages:[...cur.messages,{role:"assistant",content:"I’ll show you in the galaxy."}]});
+          setBusy("idle");
+          return;
+        }
+        if (facts.length && !/\d/.test(t)) {
+          const current = latest.current;
+          commit({...current,messages:[...current.messages,{
+            role:"assistant",content:preferenceReply(current.profile,firstTime && !current.hasCompletedOnboarding),
+          }]});
+          setBusy("idle");
+          return;
+        }
+        const move = routeMove(t);
+        if (move) {
+          const reply = typeof move === "string" ? move : scene.current.preview(move);
+          const cur = latest.current;
+          commit({ ...cur, messages: [...cur.messages, { role: "assistant", content: reply }] });
+          setBusy("idle");
+          return;
+        }
+        const local = explicitUpdate(t, latest.current.profile, scene.current.months());
+        if (local) {
+          const current = latest.current;
+          commit({ ...current, profile: local.profile,
+            messages: [...current.messages, { role: "assistant", content: local.reply }] });
+          setBusy("idle");
+          return;
+        }
 
         // A what-if or a "protect this first" is an action on the scene, not a chat turn:
         // do it and answer in Pluto's voice. Everything else (including real plans, which
@@ -233,6 +299,7 @@ export function useCompanion(actions: SceneActions): Companion {
         const s = latest.current;
         const r = await post<{ reply: string; observations: Observation[]; askedAbout: string }>("/api/chat", {
           mode: "reply",
+          isFirstTimeUser: firstTime,
           messages: s.messages.slice(-20),
           profile: s.profile,
           brief: s.brief,
@@ -246,6 +313,8 @@ export function useCompanion(actions: SceneActions): Companion {
         });
         setBusy("idle");
         if (r.observations.length) learn(r.observations, r.askedAbout);
+        else if (/\bmy rent\b/i.test(t) && /\d/.test(t))
+          setNotice("I didn't save a rent change. Please confirm the new amount and month.");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn’t reach Pluto.");
         setBusy("idle");
@@ -268,14 +337,14 @@ export function useCompanion(actions: SceneActions): Companion {
   const forgetFact = useCallback(
     (id: string) => {
       const s = latest.current;
-      commit({ ...s, profile: { ...s.profile, facts: s.profile.facts.filter((f) => f.id !== id) } });
+      commit({ ...s, brief: null, profile: { ...s.profile, summary: "", priorities: [], facts: s.profile.facts.filter((f) => f.id !== id) } });
     },
     [commit],
   );
   const forgetPlan = useCallback(
     (id: string) => {
       const s = latest.current;
-      commit({ ...s, profile: { ...s.profile, adjustments: s.profile.adjustments.filter((a) => a.id !== id) } });
+      commit({ ...s, brief: null, profile: { ...s.profile, summary: "", priorities: [], adjustments: s.profile.adjustments.filter((a) => a.id !== id) } });
     },
     [commit],
   );
@@ -296,6 +365,10 @@ export function useCompanion(actions: SceneActions): Companion {
     send,
     clearChat,
     forgetFact,
+    keepPlan: (plan) => {
+      const s = latest.current;
+      commit({ ...s, profile: mergeProfile(s.profile, { adjustments: [plan] }) });
+    },
     forgetPlan,
     forgetAll,
   };

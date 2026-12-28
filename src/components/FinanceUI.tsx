@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { FinanceScene, ForecastMode } from "@/lib/finance/graph-data";
 import { formatUSD } from "@/lib/finance/scene-bridge";
 import type { Scrub } from "@/lib/finance/scrub";
 import type { CategoryKey } from "@/lib/finance/synth";
+import { keyInsight } from "@/lib/finance/insight";
+import type { Projection } from "@/lib/finance/projection";
 import type { ProjectionState } from "./useProjection";
 import { FOCUS, GLASS, PRESS, materialize } from "./ui";
 
@@ -54,7 +56,8 @@ export function Scrubber({
 
   const step = Math.min(Math.round(k), scene.horizon);
   const worthNow = scene.summary.netWorth[0];
-  const worthThen = scene.summary.netWorth[step];
+  const mode = useSyncExternalStore(scene.subscribeMode, () => scene.mode, () => scene.mode);
+  const worthThen = mode === "raw" ? worthNow : scene.summary.netWorth[step];
   const delta = worthThen - worthNow;
   const months = Math.round(k);
 
@@ -62,13 +65,17 @@ export function Scrubber({
     <div
       inert={!show}
       className={
-        "absolute bottom-5 left-1/2 w-[min(34rem,calc(100vw-9rem))] -translate-x-1/2 select-none " +
+        "absolute bottom-5 left-1/2 w-[min(34rem,calc(100vw-9rem))] max-sm:bottom-10 max-sm:w-[calc(100vw-6rem)] -translate-x-1/2 select-none " +
         "rounded-[1.75rem] px-4 py-3 text-white tabular-nums lining-nums " +
         GLASS +
         " " +
         materialize(show)
       }
     >
+      {k > 0 && mode !== "raw" && <div className="mb-1 text-center text-xs text-white/75">
+        Outline = today · Change since today
+        {scene.graphs.some(g => g.radiusAt(k) > 1.05) && " · Zoomed out to fit"}
+      </div>}
       <div className="flex items-center gap-3">
         <button
           onClick={() => {
@@ -134,6 +141,69 @@ export function Scrubber({
   );
 }
 
+/** The one thing to notice from here, in one sentence. Follows the time slider. */
+export function InsightLine({ projection, scrub, show }: { projection: Projection; scrub: Scrub; show: boolean }) {
+  const month = () => Math.round(scrub.k);
+  const k = useSyncExternalStore(scrub.subscribe, month, month);
+  const insight = useMemo(() => keyInsight(projection, k), [projection, k]);
+  return (
+    <p
+      role="status"
+      className={
+        "max-w-full rounded-full px-4 py-1 text-center text-sm max-sm:hidden leading-snug text-white tabular-nums lining-nums " +
+        GLASS +
+        " " +
+        materialize(show && !!insight)
+      }
+    >
+      {insight?.text}
+    </p>
+  );
+}
+
+export type Tool = "health" | "change" | "track" | "crash" | "long" | "vault";
+
+/** Opens the galaxy's tools: how Orbit did before, how you'd hold up, what decades do, and how data stays safe. */
+export function ToolButtons({
+  tool,
+  show,
+  hasTrack,
+  onOpen,
+}: {
+  tool: Tool | null;
+  show: boolean;
+  hasTrack: boolean;
+  onOpen: (t: Tool) => void;
+}) {
+  const items: { id: Tool; label: string }[] = [
+    ...(hasTrack ? [{ id: "track" as const, label: "Track record" }] : []),
+    { id: "crash", label: "Crash test" },
+    { id: "long", label: "Long run" },
+  ];
+  return (
+    <div inert={!show} className={"flex gap-2 " + materialize(show)}>
+      {items.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => onOpen(t.id)}
+          aria-pressed={tool === t.id}
+          className={
+            "pointer-events-auto rounded-full px-4 py-1.5 text-[1rem] text-white hover:bg-white/15 " +
+            GLASS +
+            " " +
+            (tool === t.id ? "ring-1 ring-sky-300/70 " : "") +
+            PRESS +
+            " " +
+            FOCUS
+          }
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const MODE_INFO: Record<ForecastMode, string> = {
   raw: "Carry-forward — every category just holds today's value.",
   interpreted: "Nemotron picks a model per category (trend, seasonal, drift…).",
@@ -167,7 +237,7 @@ export function ControlCenter({
   const k = useSyncExternalStore(scrub.subscribe, scrub.get, scrub.get);
   const [mode, setMode] = useState<ForecastMode>("interpreted");
   const [info, setInfo] = useState<ForecastMode | null>(null);
-  const [folded, setCollapsed] = useState(false);
+  const [folded, setCollapsed] = useState(true);
   const collapsed = folded || tuck;
   const modeLocked = k <= 0;
 
@@ -352,7 +422,7 @@ export function ControlCenter({
             })}
           </ol>
           <p className="mt-2.5 px-1 text-[0.88rem] italic leading-snug text-white/45">
-            Closer to the sun is what you protect first.
+            Closer to each sun is what you protect first within that system.
           </p>
         </aside>
       </div>
@@ -433,7 +503,9 @@ const prefersReducedMotion = () =>
  */
 // NOTE: give this a `key={text}` at the call site, so a new text remounts it and
 // re-runs the animation from the start.
-export function Typewriter({ text, className }: { text: string; className?: string }) {
+export function Typewriter({ text, className, intervalMs = 46, onComplete }: {
+  text: string; className?: string; intervalMs?: number; onComplete?: () => void;
+}) {
   const animate = !typed.has(text) && !prefersReducedMotion();
   const [len, setLen] = useState(animate ? 0 : text.length);
 
@@ -448,9 +520,11 @@ export function Typewriter({ text, className }: { text: string; className?: stri
         }
         return n + 1;
       });
-    }, 46);
+    }, intervalMs);
     return () => window.clearInterval(id);
-  }, [text, animate]);
+  }, [text, animate, intervalMs]);
+
+  useEffect(() => { if (len >= text.length) onComplete?.(); }, [len, text.length, onComplete]);
 
   return <span className={className}>{text.slice(0, len)}</span>;
 }

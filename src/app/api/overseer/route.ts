@@ -1,3 +1,4 @@
+import { reconcileTurn } from "@/lib/chat/relay";
 import type { NextRequest } from "next/server";
 import * as z from "zod";
 import { MessagesSchema, ObservationSchema, StoredProfile } from "@/lib/agents/chat-schemas";
@@ -60,7 +61,8 @@ export async function POST(request: NextRequest) {
       today: projection.months[projection.months.length - 1],
     });
     return Response.json(
-      { profile: r.profile, brief: r.brief, added: r.added, rejected: r.rejected },
+      { profile: r.profile, brief: r.brief, added: r.added, rejected: r.rejected,
+        relay: reconcileTurn(body.profile,r.profile,body.messages.filter(message=>message.role==="user").at(-1)?.content ?? "") },
       { headers: NO_STORE },
     );
   } catch (e) {

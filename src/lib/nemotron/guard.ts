@@ -29,6 +29,9 @@ const CATEGORIES = [
 
 export type GuardResult = {
   safe: boolean;
+  /** True when there was no readable verdict, so `safe` is false out of caution. */
+  unavailable?: boolean;
+  failure?: "endpoint" | "rate_limit" | "invalid_verdict" | "request";
   /** Only the categories from OUR taxonomy. This is what you show the user. */
   categories: string[];
   /** Everything the classifier returned, including its built-in taxonomy. */
@@ -59,9 +62,17 @@ function prompt(userMsg: string, agentMsg: string) {
 }
 
 /**
- * Screen one recommendation. Fails OPEN on a transport error - a dead endpoint
- * must not blank the UI mid-demo - but fails CLOSED on an "unsafe" verdict.
+ * Screen one recommendation. Fails CLOSED: if the classifier can't be reached, or its
+ * answer can't be read, the text counts as unsafe and the caller shows a safe stand-in.
  */
+export function parseResponseVerdict(value: unknown): "safe" | "unsafe" | undefined {
+  if (typeof value !== "object" || !value || !("Response Safety" in value)) return;
+  const response = value["Response Safety"];
+  if (typeof response !== "string") return;
+  const verdict = response.trim().toLowerCase();
+  if (verdict === "safe" || verdict === "unsafe") return verdict;
+}
+
 export async function screen(userMsg: string, agentMsg: string): Promise<GuardResult> {
   const body: ChatCompletionCreateParamsNonStreaming = {
     model: MODELS.guard,
@@ -72,14 +83,15 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
   };
   let raw = "";
   try {
-    const res = await client().chat.completions.create(body);
+    const res = await client().chat.completions.create(body, { maxRetries: 0, timeout: 10_000 });
     raw = res.choices[0]?.message?.content ?? "";
     const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as {
       "User Safety"?: string;
       "Response Safety"?: string;
       "Safety Categories"?: string;
     };
-    const verdict = (parsed["Response Safety"] ?? parsed["User Safety"] ?? "safe").toLowerCase();
+    const verdict = parseResponseVerdict(parsed);
+    if (verdict !== "safe" && verdict !== "unsafe") throw new Error("no readable verdict");
     // The classifier answers with its own built-in S1-S23 taxonomy as well as
     // ours, so a blocked finance recommendation comes back tagged with things
     // like "Controlled/Regulated Substances". Verified live: the verdict is
@@ -93,7 +105,9 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
       allCategories: all,
       raw,
     };
-  } catch {
-    return { safe: true, categories: [], allCategories: [], raw: raw || "guard unavailable" };
+  } catch (error) {
+    const status = typeof error === "object" && error && "status" in error ? error.status : undefined;
+    const failure = status === 404 ? "endpoint" : status === 429 ? "rate_limit" : raw ? "invalid_verdict" : "request";
+    return { safe: false, unavailable: true, failure, categories: [], allCategories: [], raw: raw || "guard unavailable" };
   }
 }

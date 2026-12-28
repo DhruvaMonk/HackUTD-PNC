@@ -22,13 +22,20 @@ import {
 } from "./scene-bridge";
 
 /**
- * Planet radii, in world units. The biggest body in the forecast is `PLANET_MAX`;
+ * Planet radii, in world units. The biggest body in the next two years is `PLANET_MAX`;
  * every other planet's VOLUME is in proportion to its dollars, i.e. radius goes
  * as the cube root. `PLANET_MIN` keeps a tiny category (a $90 subscription)
  * visible as a speck rather than vanishing.
  */
-export const PLANET_MAX = 0.6;
-export const PLANET_MIN = 0.14;
+export const PLANET_MAX = 0.78;
+export const PLANET_MIN = 0.18;
+/** A "what if" or a crash may push a planet past the biggest normal one, up to this. */
+const PLANET_CAP = 4;
+/**
+ * Sizes are set by the months people look at. Scaling to the end of the ten-year forecast
+ * made every planet tiny for the first two years, which is all the slider shows.
+ */
+const SIZE_MONTHS = 24;
 
 /** Months of history drawn to the left of "today". */
 export const HISTORY_WINDOW = 24;
@@ -43,10 +50,14 @@ export type FinanceGraph = SceneCategory & {
   meanHeight: number;
   /** Dollars at `k` months from today (fractional k is interpolated). */
   amountAt: (k: number) => number;
+  /** The amount the planet is currently drawn at: follows the Raw/Interpreted switch. */
+  shownAt: (k: number) => number;
   /** The ~80% range at `k` months from today. */
   rangeAt: (k: number) => { lo: number; hi: number };
   /** The radius this planet should have at `k` months from today (see PLANET_MAX). */
   radiusAt: (k: number) => number;
+  /** The radius a planet worth `amount` dollars would have, on the same scale. */
+  radiusFor: (amount: number) => number;
 };
 
 export type FinanceScene = {
@@ -63,6 +74,7 @@ export type FinanceScene = {
   summary: Summary;
   /** "interpreted" = per-category model picks; "raw" = carry-forward. Drives radiusAt. */
   mode: ForecastMode;
+  subscribeMode: (fn: () => void) => () => void;
   setMode: (m: ForecastMode) => void;
 };
 
@@ -93,7 +105,7 @@ function sceneScale(scaleRef: Projection, hist: number, today: number) {
     const hi = [...h, ...c.forecast.map((f) => f.hi)];
     for (const v of hi) largest = Math.max(largest, v);
     const mid = [...h, ...c.forecast.map((f) => f.value)];
-    for (const v of mid.slice(today)) biggest = Math.max(biggest, v);
+    for (const v of mid.slice(today, today + SIZE_MONTHS + 1)) biggest = Math.max(biggest, v);
   }
   return { largest: largest || 1, biggest: biggest || 1 };
 }
@@ -104,17 +116,18 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
   const today = hist - 1; // index of the last history month along the time axis
 
   // flipped by the Raw/Interpreted control; radiusAt below reads it live each frame
+  const listeners = new Set<() => void>();
   let mode: ForecastMode = "interpreted";
 
   // dollars along the whole time axis, per category
-  const series = new Map<string, { mid: number[]; lo: number[]; hi: number[]; base: number[] }>();
+  const series = new Map<string, { mid: number[]; lo: number[]; hi: number[] }>();
   for (const c of p.categories) {
     const h = c.history.slice(-hist);
     series.set(c.key, {
       mid: [...h, ...c.forecast.map((f) => f.value)],
       lo: [...h, ...c.forecast.map((f) => f.lo)],
       hi: [...h, ...c.forecast.map((f) => f.hi)],
-      base: [...h, ...c.baseline.map((f) => f.value)],
+
     });
   }
 
@@ -124,7 +137,10 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
 
   const latest: Record<string, number> = {};
   for (const c of p.categories) latest[c.key] = c.history[c.history.length - 1];
-  const placed = layout(latest);
+  const placed = layout(latest, undefined, p.persona === "Your universe");
+
+  const radiusFor = (amount: number) =>
+    Math.min(Math.max(PLANET_MAX * Math.cbrt(Math.max(amount, 0) / biggest), PLANET_MIN), PLANET_CAP);
 
   const graphs: FinanceGraph[] = [];
   for (const sc of [...placed].sort((a, b) => a.orbit - b.orbit)) {
@@ -134,7 +150,7 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
     const hHi = s.hi.map((v) => heightForAmount(v, largest));
     // everything from today onward, so index k = months from now
     const midNow = s.mid.slice(today);
-    const baseNow = s.base.slice(today);
+    const baseNow = midNow.map(() => midNow[0]);
     const loNow = s.lo.slice(today);
     const hiNow = s.hi.slice(today);
 
@@ -160,11 +176,9 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
       meanHeight,
       amountAt: (k) => sample(midNow, k),
       rangeAt: (k) => ({ lo: sample(loNow, k), hi: sample(hiNow, k) }),
-      radiusAt: (k) => {
-        const pick = mode === "raw" ? baseNow : midNow;
-        const r = PLANET_MAX * Math.cbrt(Math.max(sample(pick, k), 0) / biggest);
-        return Math.min(Math.max(r, PLANET_MIN), PLANET_MAX);
-      },
+      shownAt: (k) => sample(mode === "raw" ? baseNow : midNow, k),
+      radiusAt: (k) => radiusFor(sample(mode === "raw" ? baseNow : midNow, k)),
+      radiusFor,
     });
   }
 
@@ -184,8 +198,10 @@ export function buildFinanceScene(p: Projection, scaleRef: Projection = p): Fina
     get mode() {
       return mode;
     },
+    subscribeMode: fn => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     setMode: (m) => {
       mode = m;
+      listeners.forEach(fn => fn());
     },
     monthAt: (k) => {
       const i = Math.round(k);

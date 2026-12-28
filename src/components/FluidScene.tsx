@@ -21,6 +21,8 @@ import {
 import { FluidSim, TANK } from "@/lib/fluid-sim";
 import type { SurfaceFn } from "@/lib/expression";
 import { OverlapField } from "@/lib/overlap";
+import { SYSTEMS, orbitScale, systemOf, experiment, problem, accounts, balance, type Move, type Destination } from "@/lib/galaxy";
+import { GalaxyLinks, GalaxyNav, Trial, type DragPath } from "./GalaxyLinks";
 import { createSolarScenery } from "@/lib/solar-scenery";
 import {
   ViewTransition,
@@ -32,7 +34,7 @@ import {
   orbitTilt,
   spinAxis,
   spinRate,
-  systemRadius,
+
 } from "@/lib/solar-system";
 import { Spring, glide } from "@/lib/spring";
 import { SurfaceSkin } from "@/lib/surface-skin";
@@ -40,15 +42,35 @@ import { Flourish, Orb, PageFrame } from "./Ornaments";
 import { buildFinanceScene, type FinanceScene } from "@/lib/finance/graph-data";
 import { DEFAULT_PRIORITY, INFLATION, formatUSD, orbitOrder } from "@/lib/finance/scene-bridge";
 import type { CategoryKey, PersonaId } from "@/lib/finance/synth";
+import { Playback } from "@/lib/finance/playback";
 import { Scrub } from "@/lib/finance/scrub";
 import { gridToWorldSurface } from "@/lib/units";
+import { runCrash, type Crash } from "@/lib/finance/crash";
+import { amountsAt, type TrackRecord } from "@/lib/finance/track-record";
 import CategoryPanel from "./CategoryPanel";
+import CrashPanel from "./CrashPanel";
+import LongRunPanel from "./LongRunPanel";
+import FlatPlanets, { hasWebGL } from "./FlatPlanets";
+import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
+import TrackRecordPanel from "./TrackRecordPanel";
+import VaultPanel from "./VaultPanel";
+import { PhysicsEffects } from "./PhysicsEffects";
+import { inTodaysDollars } from "@/lib/purchasing-power";
+import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
+import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
+import { HoldingMoons } from "./HoldingMoons";
+import { SampleFeed } from "./SampleFeed";
+import { replaySampleFeed } from "@/lib/sample-feed";
+import { SampleImport } from "./SampleImport";
+import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
-import { AgentStatus, ControlCenter, ScenarioBanner, Scrubber } from "./FinanceUI";
-import { applyScenario, runLength, type Scenario } from "@/lib/finance/scenario";
+import { Overview } from "./Overview";
+import { ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
+import { runLength, type Scenario } from "@/lib/finance/scenario";
 import { setVolume as setAudioVolume, setWhoosh, sfxSwitch, sfxUnwarp, sfxWarp, startAmbient } from "@/lib/sfx";
 import SurfacePanel from "./SurfacePanel";
 import { useCompanion } from "./useCompanion";
+import { useOverlay } from "./useOverlay";
 import { useProjection } from "./useProjection";
 import { CHIP, FOCUS, GLASS, PRESS, collapsible } from "./ui";
 
@@ -337,25 +359,33 @@ function pickFluid(
 // ---------------------------------------------------------------------------
 
 function SimDriver({
+  path,
   fluids,
   conductor,
   overlap,
   overlapDimming,
   scrub,
   orbitTargets,
+  track,
+  rewind,
 }: {
   fluids: FluidEntry[];
   conductor: ViewTransition;
   overlap: OverlapField;
   overlapDimming: number;
   scrub: Scrub;
+  path: DragPath;
   orbitTargets: number[];
+  /** Set while the track record is open: planets then show what really happened. */
+  track: TrackRecord | null;
+  rewind: Scrub;
 }) {
   const acc = useRef(0);
-  const live = useRef({ fluids, overlapDimming, orbitTargets });
+  const past = useMemo(() => (track ? new Map(track.rows.map((r) => [r.key, r])) : null), [track]);
+  const live = useRef({ fluids, overlapDimming, orbitTargets, past });
   useEffect(() => {
-    live.current = { fluids, overlapDimming, orbitTargets };
-  }, [fluids, overlapDimming, orbitTargets]);
+    live.current = { fluids, overlapDimming, orbitTargets, past };
+  }, [fluids, overlapDimming, orbitTargets, past]);
   // per-planet eased orbit index + integrated angle, keyed by fluid id, so a
   // priority change glides the radius without snapping the orbital angle
   const orbits = useRef(new Map<number, { idx: number; angle: number }>());
@@ -371,7 +401,7 @@ function SimDriver({
   useFrame((_, delta) => {
     const d = Math.min(delta, 0.05);
     const c = conductor;
-    const { fluids: list } = live.current;
+    const { fluids: list, past: rows } = live.current;
 
     const { gather, launch } = c.advance(d);
     const alive = c.p === 0 ? undefined : new Set(list.map((f) => f.id));
@@ -387,10 +417,14 @@ function SimDriver({
       // The ball condenses as it forms, so planets are denser than their pools. A
       // finance planet is sized so its volume matches what its category is worth at
       // the scrubbed month (radius = packing x its natural radius).
+      const row = f.data && rows?.get(f.data.key);
       const orbitPacking = f.data
         ? Math.min(
-            Math.max(f.data.radiusAt(scrub.k) / sim.tankBallRadius, 0.2),
-            1.4,
+            Math.max(
+              (row ? f.data.radiusFor(amountsAt(row, rewind.k).actual) : f.data.radiusAt(scrub.k)) / sim.tankBallRadius,
+              0.2,
+            ),
+            8,
           )
         : ORBIT_PACKING;
       sim.setPacking(1 - (1 - orbitPacking) * gather);
@@ -409,17 +443,19 @@ function SimDriver({
       const target = targets[i] ?? i;
       let ob = orbits.current.get(f.id);
       if (!ob) {
-        ob = { idx: target, angle: orbitPhase(target) };
+        ob = { idx: target, angle: orbitPhase(target) + systemOf(f.data?.key) };
         orbits.current.set(f.id, ob);
       }
       ob.idx += (target - ob.idx) * (1 - Math.exp(-d / ORBIT_GLIDE_TAU));
-      ob.angle += orbitSpeed(ob.idx) * d;
-      const rr = orbitRadius(ob.idx);
+      if (!path.active && !path.hover) ob.angle += orbitSpeed(ob.idx) * d * 0.45;
+      const rr = orbitRadius(ob.idx) * (orbitScale[systemOf(f.data?.key)] ?? 1);
       const tl = orbitTilt(ob.idx);
       const zz = rr * Math.sin(ob.angle);
       tmp.orbit[0] = rr * Math.cos(ob.angle);
       tmp.orbit[1] = -zz * Math.sin(tl);
       tmp.orbit[2] = zz * Math.cos(tl);
+      const center = SYSTEMS[systemOf(f.data?.key)]?.center;
+      if (center) for (let j = 0; j < 3; j++) tmp.orbit[j] += center[j];
       // carry the whole planet rigidly, so orbiting never smears it
       sim.translate(
         home[0] + (tmp.orbit[0] - home[0]) * launch - sim.orbitX,
@@ -621,28 +657,18 @@ function Tank({
 }
 
 /** The sun, its orbit rings and the starfield. */
-function SolarSystem({
-  conductor,
-  count,
-}: {
-  conductor: ViewTransition;
-  count: number;
-}) {
-  const scenery = useMemo(() => createSolarScenery(MAX_FLUIDS), []);
-  const live = useRef(count);
-  useEffect(() => {
-    live.current = count;
-  }, [count]);
-  useEffect(() => () => scenery.dispose(), [scenery]);
-  useFrame(({ camera }) =>
-    scenery.update(
-      conductor.p,
-      conductor.t,
-      live.current,
-      camera as THREE.PerspectiveCamera,
-    ),
-  );
-  return <primitive object={scenery.group} />;
+function SolarSystem({ conductor }: { conductor: ViewTransition }) {
+  const systems = useMemo(() => SYSTEMS.map((system, i) => {
+    const scenery = createSolarScenery(system.keys.length, system.color, i === 0, i === 2);
+    scenery.solarOnly.position.set(...system.center);
+    for (const ring of scenery.solarOnly.children) if (ring instanceof THREE.LineLoop) ring.scale.setScalar(orbitScale[i]);
+    return scenery;
+  }), []);
+  useEffect(() => () => systems.forEach(s => s.dispose()), [systems]);
+  useFrame(({ camera }) => systems.forEach((s,i) => {
+    s.update(conductor.p, conductor.t, SYSTEMS[i].keys.length, camera as THREE.PerspectiveCamera);
+  }));
+  return <>{systems.map(s => <primitive key={s.group.uuid} object={s.group} />)}</>;
 }
 
 // ---------------------------------------------------------------------------
@@ -650,11 +676,19 @@ function SolarSystem({
 // ---------------------------------------------------------------------------
 
 function Interaction({
+  navigate, inspect, enabled, path, drop,
+  focus,
   fluids,
   dimming,
   conductor,
 }: {
   fluids: FluidEntry[];
+  path: DragPath;
+  drop: (to: Destination) => void;
+  navigate: (index: number) => void;
+  inspect: (id: number) => void;
+  enabled: boolean;
+  focus: number;
   dimming: number;
   conductor: ViewTransition;
 }) {
@@ -662,6 +696,13 @@ function Interaction({
   const { camera, gl, scene } = useThree();
   const aspect = useThree((st) => st.size.width / st.size.height);
 
+  const aim = useMemo(() => new THREE.Vector3(), []);
+  const desired = useMemo(() => focus < 0 ? SUN_CENTER : new THREE.Vector3(...SYSTEMS[focus].center), [focus]);
+  const extraZoom = useRef(0);
+  const framing = useRef(1);
+  const controls = useRef({ focus, navigate, inspect, enabled, drop });
+  useEffect(() => { controls.current = { focus, navigate, inspect, enabled, drop }; }, [focus, navigate, inspect, enabled, drop]);
+  const fitted = useRef(0);
   const live = useRef({ fluids, dimming });
   useEffect(() => {
     live.current = { fluids, dimming };
@@ -710,10 +751,12 @@ function Interaction({
     const halfFov = THREE.MathUtils.degToRad(
       (camera as THREE.PerspectiveCamera).fov / 2,
     );
-    const reach = systemRadius(fluids.length) + 0.9;
-    const fit = (reach * 1.1) / (Math.tan(halfFov) * Math.min(1, aspect));
-    input.current.zoom[1].to(THREE.MathUtils.clamp(fit, 5, 44));
-  }, [fluids.length, aspect, camera]);
+    const reach = focus < 0 ? Math.max(9.45, 14.7 / aspect) :
+      (orbitRadius(SYSTEMS[focus].keys.length - 1) * orbitScale[focus] + 1.5) / Math.min(1, aspect);
+    const fit = reach / Math.tan(halfFov);
+    fitted.current = THREE.MathUtils.clamp(fit, 5, 74);
+    input.current.zoom[1].to(fitted.current);
+  }, [focus, aspect, camera]);
 
   useEffect(() => {
     const el = gl.domElement;
@@ -728,6 +771,34 @@ function Interaction({
         -((e.clientY - r.top) / r.height) * 2 + 1,
       );
     };
+    // Test against the same world positions used by the fluid simulation.
+    const pickGalaxy = (e: MouseEvent): {group:number; body:number|null} => {
+      const rect = el.getBoundingClientRect();
+      const distance = (x:number,y:number,z:number) => {
+        const v = tmp.point.set(x,y,z).project(camera);
+        return Math.abs(v.z)>1 ? Infinity : Math.hypot((1+v.x)*rect.width/2 + rect.left-e.clientX,
+          (1-v.y)*rect.height/2 + rect.top-e.clientY);
+      };
+      let group = -1, body: number | null = null, nearest = Infinity;
+      const px = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(22.5)) * camera.position.distanceTo(tmp.target));
+      for (const f of live.current.fluids) {
+        if (!f.data) continue;
+        const sim = f.sim;
+        const d = distance(sim.orbitX,sim.orbitY,sim.orbitZ);
+        if (d < Math.max(24,sim.ballRadius*px+11) && d < nearest) {
+          nearest = d; body = f.id; group = systemOf(f.data.key);
+        }
+      }
+      if (body === null) SYSTEMS.forEach((sys,i) => {
+        const d = distance(...sys.center);
+        const extent = (orbitRadius(sys.keys.length-1)*orbitScale[i]+.7)*px;
+        if (d < extent && d/extent < nearest) { group=i; nearest=d/extent; }
+      });
+      return { group, body };
+    };
+    let press: { x:number; y:number; hit:ReturnType<typeof pickGalaxy> } | null = null;
+    let lastSwitch = -Infinity;
+    let fromChecking = false;
     const down = (e: PointerEvent) => {
       // touching the scene stops any glide dead, like catching a spinning globe
       s.vTheta = 0;
@@ -741,6 +812,12 @@ function Interaction({
         return;
       }
       if (e.button !== 0) return;
+      path.hover = false;
+      press = conductor.p > .9 && controls.current.enabled ?
+        { x:e.clientX, y:e.clientY, hit:pickGalaxy(e) } : null;
+      const clicked = press?.hit.body;
+      fromChecking = !!press && controls.current.focus < 0 &&
+        live.current.fluids.some(f => f.id === clicked && f.data?.key === "checking");
       setNdc(e);
       el.setPointerCapture(e.pointerId);
 
@@ -776,6 +853,31 @@ function Interaction({
     const move = (e: PointerEvent) => {
       setNdc(e);
       s.inside = true;
+      if (press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>5) press=null;
+      if (fromChecking && !press && s.dragging) {
+        path.active = true;
+        const hit = pickGalaxy(e);
+        const target = live.current.fluids.find(f => f.id === hit.body);
+        const key = target?.data?.key;
+        path.target = key==="savings" || key==="retirement" || key==="card" ? key : null;
+        if (path.target && target) {
+          const sim = target.sim;
+          path.end.set(sim.orbitX,sim.orbitY,sim.orbitZ);
+        } else {
+          tmp.ray.setFromCamera(s.ndc,camera);
+          camera.getWorldDirection(tmp.normal);
+          s.grabPlane.setFromNormalAndCoplanarPoint(tmp.normal,tmp.target);
+          tmp.ray.ray.intersectPlane(s.grabPlane,path.end);
+        }
+        el.style.cursor = path.target ? "copy" : "grabbing";
+        return;
+      }
+      if (fromChecking && press) return;
+      if (!s.dragging && !s.grabbing) {
+        const hit = conductor.p>.9 && controls.current.enabled ? pickGalaxy(e) : null;
+        path.hover = hit?.body != null;
+        el.style.cursor = path.hover ? "grab" : hit && hit.group>=0 ? "pointer" : "default";
+      }
       if (s.dragging) {
         const v = activeView();
         const dTheta = -(e.clientX - s.lastX) * 0.007;
@@ -794,6 +896,22 @@ function Interaction({
       }
     };
     const up = (e: PointerEvent) => {
+      if (path.active && e.type==="pointerup" && controls.current.enabled && path.target) {
+        const hit = pickGalaxy(e);
+        if (live.current.fluids.some(f=>f.id===hit.body && f.data?.key===path.target))
+          controls.current.drop(path.target);
+      }
+      path.hover = false;
+      path.active = false;
+      path.target = null;
+      fromChecking = false;
+      if (press && e.type === "pointerup" && controls.current.enabled && Math.hypot(e.clientX-press.x,e.clientY-press.y)<=5) {
+        const {group,body} = press.hit;
+        s.vTheta = s.vPhi = 0;
+        controls.current.navigate(group);
+        if (body !== null) controls.current.inspect(body);
+      }
+      press = null;
       if (s.grabbing) {
         s.grabSim?.releaseGrab(); // points stay pinned where they were let go
         s.grabbing = false;
@@ -813,14 +931,31 @@ function Interaction({
       if (e.pointerType !== "mouse") s.inside = false;
     };
     const leave = () => {
+      path.hover = false;
       if (!s.dragging) s.inside = false;
       s.hasPrev = false;
     };
     const noMenu = (e: Event) => e.preventDefault();
     const wheel = (e: WheelEvent) => {
+      path.hover = false;
       e.preventDefault();
       const v = activeView();
-      const [lo, hi] = v === 0 ? [1.8, 7] : [3, 45];
+      if (v === 1 && conductor.p > .9 && controls.current.enabled) {
+        const ctl = controls.current;
+        const hit = pickGalaxy(e);
+        if (e.timeStamp-lastSwitch < 380) return;
+        if (e.deltaY < 0 && hit.group >= 0 && hit.group !== ctl.focus) {
+          ctl.navigate(hit.group);
+          lastSwitch = e.timeStamp;
+          return;
+        }
+        if (e.deltaY > 0 && ctl.focus >= 0 && s.zoom[1].target >= fitted.current * .97) {
+          ctl.navigate(-1);
+          lastSwitch = e.timeStamp;
+          return;
+        }
+      }
+      const [lo, hi] = v === 0 ? [1.8, 7] : [3, 75];
       // scroll sets where the zoom is heading; the spring carries the camera there
       const z = s.zoom[v];
       z.to(z.target * Math.exp(e.deltaY * 0.001));
@@ -843,7 +978,7 @@ function Interaction({
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("contextmenu", noMenu);
     };
-  }, [gl, camera, tmp, conductor]);
+  }, [gl, camera, tmp, conductor, path]);
 
   useFrame((_, delta) => {
     const s = input.current;
@@ -884,10 +1019,31 @@ function Interaction({
 
     // ---- camera: eases from framing the tank to framing the whole system ----
     const d0 = s.zoom[0].advance(dt);
-    const d1 = s.zoom[1].advance(dt);
-    const dist = d0 + (d1 - d0) * e;
+    // Reserve vertical space for the summary and scrubber on shorter screens.
+    const height = gl.domElement.clientHeight;
+    const room = Math.max(1.14, Math.min(2.1, height / Math.max(1, height - 335) * 0.91));
+    let frame = room;
+    if (focus < 0) {
+      let extent = 0;
+      for (const [index, system] of SYSTEMS.entries()) {
+        const [x,,z] = system.center;
+        const right = Math.abs(x * Math.cos(s.theta) - z * Math.sin(s.theta));
+        const down = x * Math.sin(s.theta) + z * Math.cos(s.theta);
+        const count = live.current.fluids.filter(f => systemOf(f.data?.key) === index).length;
+        const radius = orbitRadius(Math.max(0,count-1))*orbitScale[index]+1.25;
+        extent = Math.max(extent, (right+radius)/aspect, (Math.abs(down)+radius)*room);
+      }
+      frame = extent / Math.max(9.45,14.7/aspect);
+    }
+    framing.current += (frame-framing.current)*(1-Math.exp(-dt*5));
+    const d1 = s.zoom[1].advance(dt) * framing.current;
+    const largest = Math.max(0, ...live.current.fluids.map(f => f.sim.ballRadius));
+    const extra = Math.max(0, largest - 1.05) * 3;
+    extraZoom.current += (extra - extraZoom.current) * (1 - Math.exp(-dt * 5));
+    const dist = d0 + (d1 + extraZoom.current - d0) * e;
     const phi = s.phi[0] + (s.phi[1] - s.phi[0]) * e;
-    tmp.target.copy(TANK_CENTER).lerp(SUN_CENTER, e);
+    aim.lerp(desired, 1 - Math.exp(-dt * 6));
+    tmp.target.copy(TANK_CENTER).lerp(aim, e);
     const sp = Math.sin(phi);
     camera.position.set(
       tmp.target.x + dist * sp * Math.sin(s.theta),
@@ -1003,7 +1159,7 @@ function ViewTabs({
     refs.current[next]?.focus();
   };
   return (
-    <div className="rise pointer-events-none absolute inset-x-0 top-5 flex items-center justify-center gap-3 px-8">
+    <div className="rise pointer-events-none absolute inset-x-0 top-5 max-sm:top-[2.05rem] flex items-center justify-center gap-3 px-8 max-sm:justify-start max-sm:px-3 max-sm:[&>span]:hidden">
       <Flourish side="left" />
       <div
         role="tablist"
@@ -1245,6 +1401,18 @@ function FluidDock({
   const finance = fluids.some((f) => f.data);
   const canOpen = inGraph || finance;
   const canAdd = inGraph && !finance;
+  if (!inGraph) return (
+    <select className="absolute right-4 top-5 z-10 max-w-[29vw] max-sm:left-3 max-sm:right-auto max-sm:top-[4.6rem] max-sm:px-2 max-sm:text-xs rounded-full border border-white/20 bg-[#0d142b] px-3 py-2 text-sm text-white"
+      aria-label="Find account" value="" onChange={e => onSelect(Number(e.target.value))}>
+      <option value="" disabled>Find account</option>
+      {SYSTEMS.map(system => (
+        <optgroup key={system.name} label={system.name}>
+          {fluids.filter(f => f.data && system.keys.includes(f.data.key)).map(f =>
+            <option key={f.id} value={f.id}>{f.data?.label}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
   return (
     <div
       role="group"
@@ -1343,9 +1511,20 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [dimming, setDimming] = useState(DEFAULT_DIMMING);
   const [overlapDimming, setOverlapDimming] = useState(DEFAULT_OVERLAP_DIMMING);
   const [underDimming, setUnderDimming] = useState(DEFAULT_UNDER_DIMMING);
-  const [view, setView] = useState<View>("graph");
+  const path = useMemo<DragPath>(() => ({ hover:false, active:false, end:new THREE.Vector3(), target:null }), []);
+  const [focus, setFocus] = useState(-1);
+  const [trial, setTrial] = useState<Move | null>(null);
+  const [ledger, setLedger] = useState<Record<PersonaId, Move[]>>({ tristan: [], yuva: [] });
+  const [view, setView] = useState<View>("solar");
   const changeView = (v: View) => {
     if (v === view) return;
+    setFocus(-1);
+    setTrial(null);
+    setFeedStep(null);
+    if (v === "graph") {
+      if (crash || incoming || tool === "change") exitScenario();
+      setTool(null); // the tools belong to the galaxy
+    }
     sfxSwitch(v === "solar");
     setView(v);
   };
@@ -1359,14 +1538,26 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const sandboxClean = declutter && inGraph; // decluttered sandbox: decorative chrome hidden
 
   // ---- the user's finances: read, forecast, and turned into graphs and planets ----
-  const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
+  const [feedStep, setFeedStep] = useState<number|null>(null);
+  const persona = "tristan" as const;
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
+  const directRef = useRef<(topic: DirectorTopic) => boolean>(()=>false);
+  const [physicsOpen, setPhysicsOpen] = useState(false);
+  const [haze, setHaze] = useState(false);
+  const [realView, setRealView] = useState(false);
+  const [steps, setSteps] = useState<SceneStep[] | null>(null);
+  const directorPosition = useRef({ month:0, focus:-1, real:false, view:"solar" as View, panel:false, id:0 });
+  const previewRef = useRef<(move: Move) => string>(() => "Still loading. Try again.");
+  const monthsRef = useRef<string[]>([]);
   const scenarioRef = useRef<(s: Scenario) => void>(() => {});
   const priorityRef = useRef<(order: CategoryKey[]) => void>(() => {});
   const sceneActions = useMemo(
     () => ({
       persona,
+      direct: (topic: DirectorTopic) => directRef.current(topic),
+      preview: (move: Move) => previewRef.current(move),
+      months: () => monthsRef.current,
       onScenario: (s: Scenario) => scenarioRef.current(s),
       onPriority: (order: CategoryKey[]) => priorityRef.current(order),
     }),
@@ -1375,19 +1566,35 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const companion = useCompanion(sceneActions);
   // what the user has told Pluto (their plans) is part of the forecast
   const projection = useProjection(companion.profile.adjustments, persona);
-  const realData = projection.data;
+  const realData = useMemo(() => projection.data ?
+    ledger[persona].reduce(experiment,projection.data) : null,
+    [projection.data, ledger]);
+  useEffect(() => { monthsRef.current = realData?.futureMonths ?? []; }, [realData]);
+  const previousPlans = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!realData) return;
+    const prior = previousPlans.current;
+    previousPlans.current = new Set(realData.adjustments.map(a => a.id));
+    if (!prior) return;
+    for (const cat of realData.categories) {
+      for (const { change } of cat.plans) {
+        if (change && !prior.has(change.id) && change.before !== change.after)
+          window.dispatchEvent(new CustomEvent("plan-applied", { detail: { category: cat.key, ...change } }));
+      }
+    }
+  }, [realData]);
   // A hypothetical is kept as the scenario itself and re-applied to whatever the real
   // projection currently is, so a new plan from Pluto or a dataset reload can never
   // leave the overlay built on stale numbers. The real projection is never touched.
   const [scenario, setScenario] = useState<Scenario | null>(null);
-  const overlay = useMemo(() => {
-    if (!realData || !scenario) return null;
-    const projection = applyScenario(realData, scenario);
-    const run = runLength(realData, scenario);
-    const delta = projection.summary.netWorth[run] - realData.summary.netWorth[run];
-    return { projection, label: scenario.label, delta, run };
-  }, [realData, scenario]);
-  const activeData = overlay ? overlay.projection : realData;
+  // The crash test works the same way: the crash is kept, and its result is re-derived.
+  const [crash, setCrash] = useState<Crash | null>(null);
+  const [incoming, setIncoming] = useState(false); // a meteor is on its way
+  const { overlay, crashed } = useOverlay(realData, scenario, crash);
+  const trialData = useMemo(() => trial && realData ? experiment(realData, trial) : null, [realData, trial]);
+  const feedData = useMemo(() => realData && feedStep !== null ? replaySampleFeed(realData,feedStep) : null, [realData,feedStep]);
+  const nominalData = feedData ?? trialData ?? overlay?.projection ?? realData;
+  const activeData = useMemo(() => nominalData && realView ? inTodaysDollars(nominalData) : nominalData, [nominalData,realView]);
   const scene = useMemo(
     // a scenario overlay is sized against the real projection, so normal planets
     // keep their size and only the changed category balloons
@@ -1398,41 +1605,86 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const DEFAULT_SCRUB_MONTHS = 24; // the scrubber's default range; scenarios extend it to their run
   const savedScrub = useRef(0); // scrub position to restore when leaving a scenario
 
+  // the galaxy's tools share the right-hand side with the category panel
+  const [tool, setTool] = useState<Tool | null>(null);
+  const rewind = useMemo(() => new Scrub(), []); // months into the hidden stretch, 0-6
+  // this month's amounts, for the data vault to lock up
+  const totals = useMemo(
+    () => Object.fromEntries((realData?.categories ?? []).map((c) => [c.label, c.history[c.history.length - 1]])),
+    [realData],
+  );
+  const track = tool === "track" ? realData?.track ?? null : null;
+  const playback = useMemo(() => new Playback(), []);
+  /** Stop a meteor in flight, or the slider playing after one. */
+  const stopFlight = () => {
+    playback.stop();
+    setIncoming(false);
+  };
+  useEffect(() => () => playback.stop(), [playback]);
+  const launchCrash = (c: Crash) => {
+    if (!realData) return;
+    stopFlight();
+    if (!scenario && !crash) savedScrub.current = scrub.get();
+    setScenario(null);
+    setCrash(null);
+    scrub.set(c.at);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const end = runCrash(realData, c).end;
+    const land = () => {
+      setIncoming(false);
+      setCrash(c);
+      sfxWarp();
+      if (calm) scrub.set(end);
+      else playback.play(scrub, end);
+    };
+    if (calm) return land();
+    setIncoming(true);
+    playback.after(METEOR_MS, land);
+  };
+
   const enterScenario = (s: Scenario) => {
     if (!realData) return;
+    stopFlight();
     // the first hypothetical remembers where the user was; a second one keeps that spot
-    if (!scenario) savedScrub.current = scrub.get();
+    if (!scenario && !crash) savedScrub.current = scrub.get();
+    setCrash(null);
+    setTool((t) => (t === "crash" ? t : null));
     setScenario(s);
     scrub.set(runLength(realData, s)); // jump to the end of the run so the effect is visible at once
     sfxWarp();
   };
   const exitScenario = () => {
-    if (!scenario) return;
+    stopFlight();
+    if (!scenario && !crash) return;
     scrub.set(savedScrub.current); // restore the previous scrub position
     setScenario(null);
+    setCrash(null);
     sfxUnwarp();
   };
-  const switchPersona = (id: PersonaId) => {
-    if (id === persona) return;
-    if (scenario) {
-      scrub.set(savedScrub.current);
-      setScenario(null); // a scenario belongs to the old dataset; drop it
-    }
-    setPersona(id);
+  const openTool = (t: Tool) => {
+    setTrial(null); setFocus(-1);
+    if (tool === t) return setTool(null);
+    if (t !== "crash" || tool === "change") exitScenario();
+    if (t === "track") rewind.set(0);
+    setPanelOpen(false);
+    setTool(t);
   };
   // Escape also leaves the hypothetical
   useEffect(() => {
-    if (!scenario) return;
+    if (!scenario && !crash && !trial) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (trial) { setTrial(null); scrub.set(0); return; }
+        setTool(current => current === "change" ? null : current);
         scrub.set(savedScrub.current);
         setScenario(null);
+        setCrash(null);
         sfxUnwarp();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [scenario, scrub]);
+  }, [scenario, crash, scrub, trial]);
   useEffect(() => {
     scenarioRef.current = enterScenario;
   });
@@ -1455,8 +1707,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   // target orbit index per fluid (by array position), from the current priority
   const orbitTargets = useMemo(() => {
     const keys = fluids.map((f) => f.data?.key).filter(Boolean) as CategoryKey[];
-    const order = orbitOrder(keys, priority);
-    return fluids.map((f, i) => (f.data ? order.get(f.data.key) ?? i : i));
+    return fluids.map((f, i) => {
+      if (!f.data) return i;
+      const system = systemOf(f.data.key);
+      return orbitOrder(keys.filter(k => systemOf(k) === system), priority).get(f.data.key) ?? i;
+    });
   }, [fluids, priority]);
   // Pluto can set the whole order; dedupe and backfill any it left out so all
   // eight planets are always present.
@@ -1492,7 +1747,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   }, [fluids]);
   // When a new forecast arrives, turn it into graphs and planets.
   //  - A new set of categories (the first load) builds the fluids. That refills pools,
-  //    so it waits for the graph view.
+  //    including when starting directly in Galaxy.
   //  - The same categories with new numbers (the user told Pluto about a plan) swap
   //    the numbers at once, so planets resize even from the solar view, but only
   //    refill the graph pools once the user is back in the graph view: refilling a
@@ -1509,7 +1764,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
 
       if (!same) {
         // (the ref can lag a render behind, so a repeat run must not rebuild what was just built)
-        if (!inGraph || dataVersion.current === scene.version) return;
+        if (dataVersion.current === scene.version) return;
         const next = scene.graphs.map((g) => {
           const entry = createFluid(
             1000 + g.orbit,
@@ -1577,8 +1832,12 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   // clicking the open fluid's orb again folds the sidebar away
   const selectFluid = (id: number) => {
+    setTrial(null);
+    if (tool === "change") exitScenario();
+    setTool(null);
     setPanelOpen(!(panelOpen && id === selectedId));
     setSelectedId(id);
+    if (!inGraph && !overlay) { setChatOpen(false); setFocus(systemOf(fluids.find(f => f.id === id)?.data?.key)); }
   };
   const selectedIndex = Math.max(
     0,
@@ -1589,8 +1848,64 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const focusId = panelOpen && inGraph && selected.data ? selected.id : null;
   const closePanel = () => setPanelOpen(false);
   // Pluto: the overseer briefs it each time the window opens
+  const [webgl, setWebgl] = useState(() => window.innerWidth >= 640 && hasWebGL());
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 640px)");
+    const update = () => setWebgl(wide.matches && hasWebGL());
+    wide.addEventListener("change",update);
+    return () => wide.removeEventListener("change",update);
+  },[]);
+  const systemLabels = useRef<(HTMLButtonElement | null)[]>([]);
+  const tags = useRef<(HTMLDivElement | null)[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
+  useEffect(() => {
+    previewRef.current = move => {
+      if (!realData || projection.loading || projection.error) return "The accounts are still loading. Try again.";
+      const issue = problem(realData, move);
+      if (issue) return issue;
+      stopFlight();
+      setScenario(null); setCrash(null); setTool(null); setPanelOpen(false);
+      setChatOpen(false); setView("solar"); setFocus(-1); scrub.set(0); setTrial(move);
+      return "Preview only. Review the balances before confirming.";
+    };
+  });
+  const endDirector = () => {
+    const position = directorPosition.current;
+    stopFlight(); setSteps(null); setCrash(null); setScenario(null); setRealView(position.real);
+    setView(position.view); setPanelOpen(position.panel); setSelectedId(position.id);
+    setFocus(directorPosition.current.focus); scrub.set(directorPosition.current.month);
+  };
+  useEffect(() => {
+    directRef.current = topic => {
+      if (!realData || overlay || trial || steps || feedStep!==null) return false;
+      const result = runCrash(realData,{kind:"paycheck",amount:0,at:0});
+      const savings = realData.categories.find(c=>c.key==="savings")?.history.at(-1) ?? 0;
+      const changed = realData.categories.filter(c=>c.key!=="income").sort((a,b)=>
+        Math.abs((b.forecast[11]?.value ?? 0)-(b.history.at(-1) ?? 0))-
+        Math.abs((a.forecast[11]?.value ?? 0)-(a.history.at(-1) ?? 0)))[0];
+      const next: SceneStep[] = topic==="income-loss" ? [
+        {move:{kind:"focus",category:"checking"},caption:"Checking and savings cover bills when income stops."},
+        {move:{kind:"income-loss"},caption:"First uncovered month: "+(result.runsOut ?? "none in this forecast")+"."},
+      ] : topic==="inflation" ? [
+        {move:{kind:"focus",category:"savings"},caption:"Savings today: "+formatUSD(savings)+"."},
+        {move:{kind:"purchasing-power",month:12},caption:"At an illustrative 3% inflation rate, the same savings buys about "+formatUSD(savings/1.03)+" in today's dollars after one year."},
+      ] : [
+        {move:{kind:"month",month:12},caption:"Comparing today's balances with the 12-month projection."},
+        {move:{kind:"focus",category:changed?.key ?? "checking"},caption:(changed?.label ?? "Checking")+" has the largest dollar change in this view."},
+      ];
+      if (!DirectorSequence.safeParse(next.map(s=>s.move)).success) return false;
+      directorPosition.current = {month:scrub.get(),focus,real:realView,view,panel:panelOpen,id:selectedId};
+      setRealView(false);
+      stopFlight(); setPanelOpen(false); setTool(null); setChatOpen(false);
+      setView("solar"); setFocus(-1); scrub.set(0); setSteps(next);
+      return true;
+    };
+  });
   const toggleChat = () => {
+    if (steps) endDirector();
+    setFeedStep(null);
+    setTrial(null); setFocus(-1);
+    if (tool === "change" || tool === "health") { exitScenario(); setTool(null); }
     const next = !chatOpen;
     setChatOpen(next);
     if (next) companion.open();
@@ -1603,8 +1918,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#070b17] font-serif">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#070b17] font-serif">
       <div className="fade-in absolute inset-0">
+        {!webgl ? (
+          <FlatPlanets fluids={fluids} scrub={scrub} rewind={rewind} track={track} onReady={onReady} />
+        ) : (
         <Canvas
           camera={{ fov: 45, near: 0.1, far: 250, position: [2, 2, 3] }}
           dpr={[1, 2]}
@@ -1620,16 +1938,29 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             intensity={0.6}
             color="#7aa7ff"
           />
-          <SimDriver
+          <SimDriver path={path}
             fluids={fluids}
             conductor={conductor}
             overlap={overlap}
             overlapDimming={overlapDimming}
             scrub={scrub}
             orbitTargets={orbitTargets}
+            track={track}
+            rewind={rewind}
           />
+          {panelOpen && !inGraph && selected?.data && <HoldingMoons fluid={selected} scrub={scrub} conductor={conductor} />}
+          <PhysicsEffects fluids={fluids} scrub={scrub} conductor={conductor} haze={haze} crash={!!crash} />
+          <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
+          {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
+          {!track && !overlay && !trial && realData && (
+            <FocusRing fluids={fluids} projection={realData} scrub={scrub} conductor={conductor} />
+          )}
+          {(incoming || crash) && <Meteor key={incoming ? "in" : "hit"} landed={!incoming} fluids={fluids} target="checking" conductor={conductor} />}
+          <PanelShift open={!inGraph && (tool !== null || panelOpen)} />
+          <LabelTracker sidePanel={!!tool || panelOpen || chatOpen} path={path} fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
           <Tank conductor={conductor} scene={scene} />
-          <SolarSystem conductor={conductor} count={fluids.length} />
+          <SolarSystem conductor={conductor} />
+          <GalaxyLinks path={path} fluids={fluids} conductor={conductor} trial={trial?.destination ?? null} labels={systemLabels} />
           <OverlapUpdater fluids={fluids} overlap={overlap} />
           {fluids.map((f) => (
             <FluidLayer
@@ -1642,13 +1973,42 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
               inflation={f.data ? INFLATION[f.data.key] ?? 0 : 0}
             />
           ))}
-          <Interaction
+          <Interaction path={path} drop={destination => {
+              if (!realData) return;
+              const amount=Math.min(100, Math.floor(balance(realData,"checking")),
+                destination==="card" ? Math.floor(balance(realData,"card")) : Infinity);
+              if (amount>0) previewRef.current({destination,amount});
+            }}
+            enabled={!trial && !tool && !chatOpen && !overlay}
+            navigate={i => { setFocus(i); setPanelOpen(false); }}
+            inspect={id => { setSelectedId(id); setPanelOpen(true); }}
+            focus={focus}
             fluids={fluids}
             dimming={dimming}
             conductor={conductor}
           />
         </Canvas>
+        )}
       </div>
+
+      {/* planet names, placed by LabelTracker */}
+      {webgl && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          {fluids.map((f, i) => (
+            <div
+              key={f.id}
+              ref={(el) => {
+                tags.current[i] = el;
+              }}
+              style={{ opacity: 0 }}
+              className="absolute left-0 top-0 whitespace-nowrap text-center text-[0.95rem] leading-tight text-white/85 [text-shadow:0_1px_6px_#070b17,0_0_2px_#070b17]"
+            >
+              {f.data?.label}
+              <span className="block text-[0.85rem] tabular-nums text-white/65" />
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* a soft vignette pulls the eye to the middle */}
       <div
@@ -1659,29 +2019,82 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       <div
         aria-hidden
         className={
-          "pointer-events-none absolute inset-0 bg-fuchsia-600/15 transition-opacity duration-500 " +
+          "pointer-events-none absolute inset-0 transition-opacity duration-500 " +
+          (crash ? "bg-rose-700/15 " : "bg-fuchsia-600/15 ") +
           (overlay ? "opacity-100" : "opacity-0")
         }
       />
 
       <PageFrame />
+      {feedStep!==null && !inGraph && <SampleFeed step={feedStep}
+        next={()=>setFeedStep(feedStep+1)} close={()=>{setFeedStep(null);setPanelOpen(false);setFocus(-1);scrub.set(0);}} />}
+      {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
+        const parsed = DirectorMove.safeParse(move);
+        if (!parsed.success || !realData) return;
+        const action = parsed.data;
+        if (action.kind==="focus") {
+          setFocus(systemOf(action.category));
+          const target = fluids.find(f=>f.data?.key===action.category);
+          if (target) setSelectedId(target.id);
+        }
+        else if (action.kind==="income-loss") {
+          const example = {kind:"paycheck",amount:0,at:0} as const;
+          setCrash(example); scrub.set(runCrash(realData,example).end);
+        } else {
+          if (action.kind==="purchasing-power") setRealView(true);
+          scrub.set(Math.min(realData.horizon,action.month));
+        }
+      }} />}
+      {webgl && !inGraph && scene && !track && (
+        <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
+          hidden={feedStep!==null || !!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
+      )}
+      {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
+        <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
+          Transfer · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
+          <button className="ml-3 underline" onClick={() => setLedger(l => ({...l, [persona]:l[persona].slice(0,-1)}))}>Undo</button>
+        </div>
+      )}
+      {trial && trialData && realData && <Trial adjust={setTrial} from={realData} to={trialData} move={trial}
+        confirm={() => {
+          if (problem(realData, trial) || projection.loading || projection.error) return;
+          setLedger(l => ({...l, [persona]:[...l[persona], trial]}));
+          setTrial(null); scrub.set(0);
+        }}
+        scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
+      {feedStep===null && realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
+        (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
+        <Overview base={realData} view={activeData} page={tool}
+          open={openTool}
+          lose={() => { openTool("crash"); launchCrash({ kind: "paycheck", amount: 0, at: 0 }); }}
+          preview={(category, amount) => {
+            if (!scenario) savedScrub.current = scrub.get();
+            setScenario({ label: "Monthly change", deltas: [{ category, amount, cadence: "monthly", months: realData.horizon }] });
+            scrub.set(12);
+          }}
+          save={plan => { companion.keepPlan(plan); exitScenario(); setTool(null); scrub.set(12); }}
+          close={() => { exitScenario(); setTool(null); }}
+        />
+      )}
       <ViewTabs view={view} onChange={changeView} />
 
-      {/* inconspicuous demo-only dataset toggle, tucked at the very top */}
-      <div className="rise absolute left-1/2 top-1 z-10 flex -translate-x-1/2 select-none items-center gap-1.5 text-[0.62rem] tracking-wide text-white/35">
-        {(["tristan", "yuva"] as PersonaId[]).map((id) => (
-          <button
-            key={id}
-            onClick={() => switchPersona(id)}
-            aria-pressed={persona === id}
-            className={
-              (persona === id ? "text-white/70" : "text-white/35 hover:text-white/55") + " " + FOCUS
-            }
-          >
-            {id === "tristan" ? "Tristan" : "Yuva"}
-          </button>
-        ))}
-        <span className="ml-1 uppercase tracking-[0.18em] text-white/20">demo only</span>
+      {/* Synthetic records stay labeled without a profile switcher. */}
+      <div className="rise absolute left-1/2 top-0.5 z-10 flex -translate-x-1/2 select-none items-center gap-2 whitespace-nowrap font-sans max-sm:w-full max-sm:flex-wrap max-sm:justify-center max-sm:gap-x-2 max-sm:gap-y-0 text-[0.7rem] text-white/60">
+        {realData && <SampleImport key={persona} projection={realData} onReplay={()=>{
+          exitScenario(); stopFlight(); setTool(null); setTrial(null); setChatOpen(false); setPanelOpen(false);
+          setFocus(-1); setRealView(false); setView("solar"); scrub.set(0); setFeedStep(0);
+        }} onOpenGalaxy={() => {
+          exitScenario(); setTrial(null); setFocus(-1); setPanelOpen(false); setTool(null); setView("solar"); scrub.set(0);
+        }} />}
+        <span className="group relative inline-flex items-center gap-1 text-white/75">
+          Synthetic data
+          <button type="button" aria-label="About synthetic data" aria-describedby="synthetic-data-info"
+            className="rounded-full px-1 text-white/80 focus-visible:outline focus-visible:outline-cyan-200">ⓘ</button>
+          <span id="synthetic-data-info" role="tooltip"
+            className="invisible absolute right-0 top-full z-50 mt-1 w-64 whitespace-normal rounded-xl border border-white/20 bg-slate-950 p-3 text-left text-white shadow-xl group-hover:visible group-focus-within:visible">
+            Orbit generates 36 months of synthetic records using trend, seasonality and noise. No real bank records are used.
+          </span>
+        </span>
       </div>
 
       <SettingsMenu
@@ -1699,7 +2112,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         onReset={() => fluids.forEach((f) => f.sim.reset())}
       />
 
-      <FluidDock
+      {(!tool && !panelOpen && !chatOpen && !steps) && <FluidDock
         fluids={fluids}
         selectedId={selectedId}
         panelOpen={panelOpen}
@@ -1707,9 +2120,12 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         maxFluids={MAX_FLUIDS}
         onSelect={selectFluid}
         onAdd={addFluid}
-      />
+      />}
       {selected.data && scene ? (
         <CategoryPanel
+          showHoldings={!inGraph}
+          hypothetical={!!overlay}
+          undo={companion.forgetPlan}
           open={panelOpen}
           graph={selected.data}
           color={selected.color}
@@ -1734,19 +2150,73 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <Scrubber
           scrub={scrub}
           scene={scene}
-          show={!inGraph}
-          scrubMax={overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
+          show={!inGraph && !chatOpen && !track && tool !== "change"}
+          scrubMax={trial ? 12 : crash ? Math.max(DEFAULT_SCRUB_MONTHS, overlay?.run ?? 0) : overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
+        />
+      )}
+      {realData && (
+        <div
+          className={
+            "pointer-events-none absolute bottom-[7.7rem] max-sm:bottom-[9.35rem] flex w-[min(38rem,calc(100vw-2.5rem))] -translate-x-1/2 flex-col items-center gap-2.5 " +
+            "transition-[left] duration-500 motion-reduce:transition-none " +
+            // moves over with the planets (see PanelShift), so the sidebar never covers the sentence
+            (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
+          }
+        >
+          <InsightLine projection={realData} scrub={scrub} show={feedStep===null && !inGraph && !chatOpen && !track && !overlay && !incoming && !trial && focus < 0} />
+          <ToolButtons tool={tool} show={feedStep===null && !inGraph && !chatOpen && !trial} hasTrack={!!realData.track} onOpen={openTool} />
+        </div>
+      )}
+      {realData?.track && (
+        <TrackRecordPanel open={!inGraph && tool === "track"} track={realData.track} person={persona} rewind={rewind} onClose={() => setTool(null)} />
+      )}
+      {realData && (
+        <LongRunPanel
+          open={!inGraph && tool === "long"}
+          cardBalance={realData.categories.find((c) => c.key === "card")?.history.at(-1) ?? 0}
+          onClose={() => setTool(null)}
+        />
+      )}
+      {!inGraph && !steps && !trial && <>
+        <button type="button" onClick={()=>setPhysicsOpen(open=>!open)} aria-expanded={physicsOpen}
+          className="absolute bottom-4 right-[7rem] z-10 rounded px-2 py-1 text-xs text-white/80 hover:underline">What am I seeing?</button>
+        {physicsOpen && <aside className="absolute bottom-12 right-4 z-20 max-h-[65dvh] w-[min(91vw,21rem)] overflow-auto rounded-2xl border border-white/20 bg-slate-950 p-4 text-sm text-white">
+          <p>Planet volume represents dollars, with a minimum visible size. Orbit distance is priority within a system. Spin is visual.</p>
+          <p className="my-2 text-white/80">A ripple marks a saved plan or a crash. The card’s dark center grows when the projected balance rises faster.</p>
+          <label className="block"><input type="checkbox" checked={haze} onChange={e=>setHaze(e.target.checked)} /> Show forecast range</label>
+          <label className="mt-2 block"><input type="checkbox" checked={realView} onChange={e=>setRealView(e.target.checked)} /> Inflation pull · today’s dollars</label>
+          {realView && <label className="mt-2 block">Years at 3% illustrative inflation
+            <input type="range" min="0" max="10" step={1/12} defaultValue={scrub.k/12}
+              className="w-full" onChange={e=>scrub.set(Number(e.currentTarget.value)*12)} />
+          </label>}
+        </aside>}
+      </>}
+      {realView && <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/90 px-3 text-xs text-cyan-200">Today’s dollars · 3% example</div>}
+      <PrivacyDialog onVault={() => { changeView("solar"); openTool("vault"); }} />
+      <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
+      {realData && scene && (
+        <CrashPanel
+          open={!inGraph && tool === "crash"}
+          base={realData}
+          result={crashed}
+          crash={crash}
+          scrub={scrub}
+          incoming={incoming}
+          onLaunch={launchCrash}
+          onReset={exitScenario}
+          onScenario={enterScenario}
+          onClose={() => setTool(null)}
         />
       )}
       {scene && (
-        <ControlCenter
+        <ControlCenter key={trial?.destination ?? "normal"}
           scrub={scrub}
           scene={scene}
-          show={!inGraph}
+          show={!inGraph && !chatOpen && !trial}
           priority={priority}
           colors={planetColors}
           onMove={movePriority}
-          tuck={chatOpen}
+          tuck={chatOpen || tool === "change" || tool === "health"}
         />
       )}
       <div className="absolute bottom-5 left-5 flex items-center gap-2">
@@ -1755,14 +2225,13 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           invite={companion.messages.length === 0}
           onClick={toggleChat}
         />
-        <AgentStatus state={projection} />
       </div>
       <ChatPanel
         open={chatOpen}
         companion={companion}
         onClose={() => setChatOpen(false)}
       />
-      {overlay && (
+      {overlay && !steps && tool !== "change" && (
         <ScenarioBanner
           label={overlay.label}
           delta={overlay.delta}

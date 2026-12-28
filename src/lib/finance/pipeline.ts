@@ -12,6 +12,8 @@ import { chooseModel } from "../agents/estimator";
 import type { ForecastAdjustment } from "../chat/types";
 import { buildProjection, heuristicChoice, type Choice, type Projection } from "./projection";
 import snapshot from "./projection-snapshot.json";
+import blindSnapshot from "./blind-picks-snapshot.json";
+import { HIDDEN_MONTHS, buildTrackRecord, type BlindPick } from "./track-record";
 import { PERSONAS, makePersona, type CategoryKey, type Persona, type PersonaId } from "./synth";
 
 export const DEFAULT_PERSONA: PersonaId = "tristan";
@@ -47,9 +49,13 @@ export async function loadHistory(persona: PersonaId = DEFAULT_PERSONA): Promise
   });
 }
 
-/** A short hash of the history, so unchanged data is recognised cheaply. */
-function versionOf(p: Persona): string {
-  const s = p.months.join("|") + JSON.stringify(p.series);
+/**
+ * A short hash of the history, so unchanged data is recognised cheaply. Only the amounts
+ * count. The month labels move forward every month even when nothing else does, and hashing
+ * them made the shipped snapshot stop matching as soon as the calendar turned over.
+ */
+export function versionOf(p: Pick<Persona, "series">): string {
+  const s = JSON.stringify(p.series);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -135,9 +141,19 @@ async function chooseAll(persona: Persona) {
 // cached entry point
 // ---------------------------------------------------------------------------
 
+/** The same person as they looked before the hidden months: what the track record's picks may see. */
+function hideRecent(p: Persona): Persona {
+  const series = {} as Persona["series"];
+  for (const c of p.categories) series[c.key] = p.series[c.key].slice(0, -HIDDEN_MONTHS);
+  return { ...p, months: p.months.slice(0, -HIDDEN_MONTHS), series };
+}
+
 /** The model's forecaster picks for one history, and whether they were baked in at build time. */
+type BlindPicks = Partial<Record<CategoryKey, BlindPick>>;
 type Chosen = {
   choices: Partial<Record<CategoryKey, Choice>>;
+  /** Picks made with the last months hidden, for the track record. */
+  blind: BlindPicks;
   note?: string;
   /** True when the picks come from the shipped snapshot rather than a model run in this process. */
   fromSnapshot: boolean;
@@ -169,7 +185,9 @@ function seedFromSnapshot() {
       call: c.model.call,
     };
   }
-  chosen.set(s.version, { choices, fromSnapshot: true });
+  // the picks Nemotron made when it could only see the first 30 months
+  const blind = blindSnapshot.version === s.version ? (blindSnapshot.picks as BlindPicks) : {};
+  chosen.set(s.version, { choices, blind, fromSnapshot: true });
 }
 seedFromSnapshot();
 
@@ -180,8 +198,10 @@ async function getChoices(persona: Persona, version: string, force: boolean): Pr
   if (pending) return pending; // several callers at once share one set of model calls
   const run = (async () => {
     try {
-      const { choices, note } = await chooseAll(persona);
-      const fresh: Chosen = { choices, note, fromSnapshot: false };
+      const [{ choices, note }, past] = await Promise.all([chooseAll(persona), chooseAll(hideRecent(persona))]);
+      const blind: BlindPicks = {};
+      for (const [k, c] of Object.entries(past.choices)) blind[k as CategoryKey] = { spec: c.spec, source: c.source };
+      const fresh: Chosen = { choices, blind, note, fromSnapshot: false };
       chosen.set(version, fresh);
       return fresh;
     } finally {
@@ -235,6 +255,7 @@ export async function getProjection(
       generatedAt: new Date().toISOString(),
       note: picked.note,
       stale: picked.fromSnapshot,
+      track: buildTrackRecord(persona.categories, persona.series, persona.months, picked.blind),
     },
     plans,
   );
