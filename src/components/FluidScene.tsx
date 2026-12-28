@@ -1546,7 +1546,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [haze, setHaze] = useState(false);
   const [realView, setRealView] = useState(false);
   const [steps, setSteps] = useState<SceneStep[] | null>(null);
-  const directorPosition = useRef({ month:0, focus:-1 });
+  const directorPosition = useRef({ month:0, focus:-1, real:false, view:"solar" as View, panel:false, id:0 });
   const previewRef = useRef<(move: Move) => string>(() => "Still loading. Try again.");
   const monthsRef = useRef<string[]>([]);
   const scenarioRef = useRef<(s: Scenario) => void>(() => {});
@@ -1883,7 +1883,9 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     };
   });
   const endDirector = () => {
-    stopFlight(); setSteps(null); setCrash(null); setScenario(null); setRealView(false);
+    const position = directorPosition.current;
+    stopFlight(); setSteps(null); setCrash(null); setScenario(null); setRealView(position.real);
+    setView(position.view); setPanelOpen(position.panel); setSelectedId(position.id);
     setFocus(directorPosition.current.focus); scrub.set(directorPosition.current.month);
   };
   useEffect(() => {
@@ -1905,7 +1907,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         {move:{kind:"focus",category:changed?.key ?? "checking"},caption:(changed?.label ?? "Checking")+" has the largest dollar change in this view."},
       ];
       if (!DirectorSequence.safeParse(next.map(s=>s.move)).success) return false;
-      directorPosition.current = {month:scrub.get(),focus};
+      directorPosition.current = {month:scrub.get(),focus,real:realView,view,panel:panelOpen,id:selectedId};
+      setRealView(false);
       stopFlight(); setPanelOpen(false); setTool(null); setChatOpen(false);
       setView("solar"); setFocus(-1); scrub.set(0); setSteps(next);
       return true;
@@ -2034,11 +2037,25 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
 
       <PageFrame />
+      {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && (
+        <details className="absolute bottom-16 left-5 z-10 w-fit rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80">
+          <summary className="cursor-pointer">Built-in answers</summary>
+          <div className="mt-2 grid gap-1 text-left">
+            <button className="text-left hover:underline" onClick={()=>directRef.current("income-loss")}>Losing income</button>
+            <button className="text-left hover:underline" onClick={()=>directRef.current("inflation")}>Inflation and savings</button>
+            <button className="text-left hover:underline" onClick={()=>directRef.current("watch")}>What changed most?</button>
+          </div>
+        </details>
+      )}
       {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
         const parsed = DirectorMove.safeParse(move);
         if (!parsed.success || !realData) return;
         const action = parsed.data;
-        if (action.kind==="focus") setFocus(systemOf(action.category));
+        if (action.kind==="focus") {
+          setFocus(systemOf(action.category));
+          const target = fluids.find(f=>f.data?.key===action.category);
+          if (target) setSelectedId(target.id);
+        }
         else if (action.kind==="income-loss") {
           const example = {kind:"paycheck",amount:0,at:0} as const;
           setCrash(example); scrub.set(runCrash(realData,example).end);

@@ -25,5 +25,11 @@ export function DirectorPlayer({ steps, onMove, onStop }: {
       <button className="underline disabled:opacity-40" disabled={index===steps.length-1} onClick={() => {setPlaying(false);setIndex(i=>i+1);}}>Next</button>
       <button className="underline" onClick={onStop}>Stop</button>
     </div>
+    <details className="mt-2 text-left text-white/75">
+      <summary className="cursor-pointer">How did you answer this?</summary>
+      <ol className="ml-5 list-decimal py-1">
+        {steps.map((step,i) => <li key={i}>{step.caption} <span className="text-white/55">Computed by Orbit.</span></li>)}
+      </ol>
+    </details>
   </section>;
 }
