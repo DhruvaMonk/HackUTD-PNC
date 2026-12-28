@@ -182,7 +182,7 @@ function insightFor(
 // building the projection
 // ---------------------------------------------------------------------------
 
-const ASSETS: CategoryKey[] = ["checking", "savings", "retirement"];
+const ASSETS: CategoryKey[] = ["checking", "savings", "retirement", "crypto"];
 const SPENDING: CategoryKey[] = ["housing", "essentials", "discretionary", "subscriptions"];
 
 /**

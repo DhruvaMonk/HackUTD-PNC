@@ -59,6 +59,8 @@ import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
 import { PlansAndGuide } from "./PlansAndGuide";
+import { SampleFeed } from "./SampleFeed";
+import { replaySampleFeed } from "@/lib/sample-feed";
 import { ManualUniverse } from "./ManualUniverse";
 import { manualProjection } from "@/lib/manual-projection";
 import { SampleImport } from "./SampleImport";
@@ -1520,6 +1522,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     if (v === view) return;
     setFocus(-1);
     setTrial(null);
+    setFeedStep(null);
     if (v === "graph") {
       if (crash || incoming || tool === "change") exitScenario();
       setTool(null); // the tools belong to the galaxy
@@ -1537,6 +1540,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const sandboxClean = declutter && inGraph; // decluttered sandbox: decorative chrome hidden
 
   // ---- the user's finances: read, forecast, and turned into graphs and planets ----
+  const [feedStep, setFeedStep] = useState<number|null>(null);
   const [manual, setManual] = useState<Partial<Record<CategoryKey,number>> | null>(null);
   const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
@@ -1591,7 +1595,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [incoming, setIncoming] = useState(false); // a meteor is on its way
   const { overlay, crashed } = useOverlay(realData, scenario, crash);
   const trialData = useMemo(() => trial && realData ? experiment(realData, trial) : null, [realData, trial]);
-  const nominalData = trialData ?? overlay?.projection ?? realData;
+  const feedData = useMemo(() => realData && feedStep !== null ? replaySampleFeed(realData,feedStep) : null, [realData,feedStep]);
+  const nominalData = feedData ?? trialData ?? overlay?.projection ?? realData;
   const activeData = useMemo(() => nominalData && realView ? inTodaysDollars(nominalData) : nominalData, [nominalData,realView]);
   const scene = useMemo(
     // a scenario overlay is sized against the real projection, so normal planets
@@ -1670,6 +1675,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const switchPersona = (id: PersonaId) => {
     if (id === persona && !manual) return;
     setManual(null);
+    setFeedStep(null);
     stopFlight();
     rewind.set(0);
     if (scenario || crash) {
@@ -1890,7 +1896,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   };
   useEffect(() => {
     directRef.current = topic => {
-      if (!realData || overlay || trial || steps) return false;
+      if (!realData || overlay || trial || steps || feedStep!==null) return false;
       const result = runCrash(realData,{kind:"paycheck",amount:0,at:0});
       const savings = realData.categories.find(c=>c.key==="savings")?.history.at(-1) ?? 0;
       const changed = realData.categories.filter(c=>c.key!=="income").sort((a,b)=>
@@ -1916,6 +1922,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   });
   const toggleChat = () => {
     if (steps) endDirector();
+    setFeedStep(null);
     setTrial(null); setFocus(-1);
     if (tool === "change" || tool === "health") { exitScenario(); setTool(null); }
     const next = !chatOpen;
@@ -2047,6 +2054,12 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           </div>
         </details>
       )}
+      {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && !chatOpen && feedStep===null && (
+        <button className="absolute bottom-24 left-5 z-10 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80 hover:underline max-sm:bottom-6 max-sm:left-1/2 max-sm:-translate-x-1/2"
+          onClick={()=>{setFocus(-1);setRealView(false);scrub.set(0);setFeedStep(0);}}>Replay account updates</button>
+      )}
+      {feedStep!==null && !inGraph && <SampleFeed step={feedStep}
+        next={()=>setFeedStep(feedStep+1)} close={()=>{setFeedStep(null);scrub.set(0);}} />}
       {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
         const parsed = DirectorMove.safeParse(move);
         if (!parsed.success || !realData) return;
@@ -2066,7 +2079,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       }} />}
       {webgl && !inGraph && scene && !track && (
         <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
-          hidden={!!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
+          hidden={feedStep!==null || !!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
       )}
       {!manual && !inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
         <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
@@ -2081,7 +2094,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           setTrial(null); scrub.set(0);
         }}
         scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
-      {realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
+      {feedStep===null && realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
         (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
         <Overview localOnly={!!manual} base={realData} view={activeData} page={tool}
           open={openTool}
@@ -2196,8 +2209,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         >
           {webgl && !inGraph && focus < 0 && !trial && !panelOpen && !chatOpen && !tool && !overlay &&
             <span className="text-xs tracking-wide text-white/65">Zoom into a sun · Drag Checking to another account to preview a move</span>}
-          <InsightLine projection={realData} scrub={scrub} show={!inGraph && !track && !overlay && !incoming && !trial && focus < 0} />
-          <ToolButtons tool={tool} show={!inGraph && !trial} hasTrack={!!realData.track} onOpen={openTool} />
+          <InsightLine projection={realData} scrub={scrub} show={feedStep===null && !inGraph && !track && !overlay && !incoming && !trial && focus < 0} />
+          <ToolButtons tool={tool} show={feedStep===null && !inGraph && !trial} hasTrack={!!realData.track} onOpen={openTool} />
         </div>
       )}
       {realData?.track && (

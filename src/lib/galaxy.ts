@@ -9,7 +9,7 @@ function center(right: number, down: number): [number, number, number] {
 
 export const SYSTEMS = [
   { name: "Cash", center: center(-7.4, 0), color: "#ffce93", keys: ["checking", "housing", "essentials", "discretionary", "subscriptions"] },
-  { name: "Wealth", center: center(9.1, -4.8), color: "#9ce6ff", keys: ["savings", "retirement"] },
+  { name: "Wealth", center: center(9.1, -4.8), color: "#9ce6ff", keys: ["savings", "retirement", "crypto"] },
   { name: "Debt", center: center(8.2, 5.25), color: "#ff9c97", keys: ["card"] },
 ];
 export const orbitScale = [1.03, 1.36, 1.64];

@@ -17,7 +17,8 @@ export type CategoryKey =
   | "discretionary"
   | "subscriptions"
   | "retirement"
-  | "card";
+  | "card"
+  | "crypto";
 
 export type CategorySpec = {
   key: CategoryKey;

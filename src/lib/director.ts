@@ -5,7 +5,7 @@ export const DirectorTopic = z.enum(["income-loss", "inflation", "watch"]);
 export type DirectorTopic = z.infer<typeof DirectorTopic>;
 const month = z.number().int().min(0).max(120);
 export const DirectorMove = z.discriminatedUnion("kind", [
-  z.object({kind:z.literal("focus"),category:z.enum(CATEGORY_KEYS)}),
+  z.object({kind:z.literal("focus"),category:z.enum([...CATEGORY_KEYS,"crypto"])}),
   z.object({kind:z.literal("month"),month}),
   z.object({kind:z.literal("income-loss")}),
   z.object({kind:z.literal("purchasing-power"),month}),

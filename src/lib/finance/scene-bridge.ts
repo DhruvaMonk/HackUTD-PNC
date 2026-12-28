@@ -89,6 +89,7 @@ const META: Record<string, { label: string; color: string; isDebt: boolean }> = 
   housing:       { label: "Rent",          color: "#ec4899", isDebt: false },
   card:          { label: "Credit card",   color: "#e5484d", isDebt: true  },
   savings:       { label: "Savings",       color: "#1b5fd1", isDebt: false },
+  crypto:        { label: "Crypto wallet", color: "#f08fc8", isDebt: false },
   retirement:    { label: "Retirement",    color: "#9aa4c7", isDebt: false },
 };
 
