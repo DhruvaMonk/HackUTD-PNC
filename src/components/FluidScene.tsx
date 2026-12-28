@@ -1846,13 +1846,13 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [chatOpen, setChatOpen] = useState(false);
   useEffect(() => {
     previewRef.current = move => {
-      if (!realData || projection.loading || projection.error) return "The demo accounts are still loading. Try again.";
+      if (!realData || projection.loading || projection.error) return "The accounts are still loading. Try again.";
       const issue = problem(realData, move);
       if (issue) return issue;
       stopFlight();
       setScenario(null); setCrash(null); setTool(null); setPanelOpen(false);
       setChatOpen(false); setView("solar"); setFocus(-1); scrub.set(0); setTrial(move);
-      return "Preview only. Review the demo balances before confirming.";
+      return "Preview only. Review the balances before confirming.";
     };
   });
   const toggleChat = () => {
@@ -1982,7 +1982,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       )}
       {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
         <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
-          Demo #{ledger[persona].length} · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
+          Transfer · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
           <button className="ml-3 underline" onClick={() => setLedger(l => ({...l, [persona]:l[persona].slice(0,-1)}))}>Undo</button>
         </div>
       )}

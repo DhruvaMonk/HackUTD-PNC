@@ -113,7 +113,7 @@ export default function ChatPanel({
         <PlutoGlyph size={30} />
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold leading-none tracking-[-0.01em]">Pluto</h2>
-          <p className="mt-1 text-sm text-white/45">Here to listen and explain, never to push</p>
+          <p className="mt-1 text-sm text-white/45">Here to listen and explain.</p>
         </div>
         <button
           onClick={() => setShowLearned((v) => !v)}
@@ -291,7 +291,7 @@ export default function ChatPanel({
           onKeyDown={onKeyDown}
           rows={2}
           maxLength={1500}
-          placeholder="Try “Move $100 to savings”"
+          placeholder="Ask Pluto"
           aria-label="Message to Pluto"
           className={
             "min-w-0 flex-1 resize-none select-text rounded-2xl border border-white/[0.16] bg-black/30 px-3.5 py-2 " +
@@ -317,7 +317,7 @@ export default function ChatPanel({
         </button>
       </form>
       <p className="px-5 pb-3 text-center text-[0.8rem] leading-snug text-white/60">
-        Demo transfers run locally. AI replies may send recent chat and profile details to NVIDIA. Skip names and account details.
+        AI replies may send recent messages and profile details to NVIDIA.
       </p>
     </section>
   );

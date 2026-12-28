@@ -138,7 +138,7 @@ export function Trial({from,to,move,scrub,close,confirm,adjust}: {
   const money = (n:number) => n.toLocaleString("en-US",{style:"currency",currency:"USD",minimumFractionDigits:0, maximumFractionDigits:2});
   const change=(key:"checking"|"card"|"retirement"|"savings") =>
     money(balance(from,key))+" → "+money(balance(to,key));
-  return <section aria-label="Review demo transfer" className="absolute top-[4.7rem] left-1/2 z-10 w-[min(96vw,44rem)] -translate-x-1/2 rounded-2xl bg-[#070b17]/85 p-2 text-center text-white">
+  return <section aria-label="Review transfer" className="absolute top-[4.7rem] left-1/2 z-10 w-[min(96vw,44rem)] -translate-x-1/2 rounded-2xl bg-[#070b17]/85 p-2 text-center text-white">
     <p>Preview · {money(move.amount)} from checking to {accounts[kind]} · No real money moves</p>
     {limit>0 && <input aria-label="Preview amount in dollars" type="range" min={1} max={limit} step={1}
       value={Math.min(limit,Math.round(move.amount))} className="w-[min(20rem,75vw)] accent-teal-200"
@@ -149,7 +149,7 @@ export function Trial({from,to,move,scrub,close,confirm,adjust}: {
       <strong className="ml-1 text-white">{diff>0.5?"+":""}{formatUSD(diff)}</strong></p>
     <div className="mt-2 flex justify-center gap-2">
       <button className={chip} onClick={close}>Cancel</button>
-      <button className={chip+" text-emerald-200"} onClick={confirm}>Confirm demo transfer</button>
+      <button className={chip+" text-emerald-200"} onClick={confirm}>Confirm transfer</button>
     </div>
   </section>;
 }

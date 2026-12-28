@@ -206,9 +206,7 @@ export function useCompanion(actions: SceneActions): Companion {
         });
       }
     } catch (e) {
-      if (e instanceof Error && e.message.includes("NVIDIA_API_KEY"))
-        setNotice("Local demo · Try “Pay $300 toward my credit card.”");
-      else setError("Pluto is offline. Local demo transfers are available.");
+      setNotice("AI chat is unavailable. You can still explore the galaxy.");
     } finally {
       setBusy("idle");
       opening.current = false;
