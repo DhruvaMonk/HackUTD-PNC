@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { sfxReceive, sfxSend } from "@/lib/sfx";
 import { Typewriter, stripWakeWord } from "./FinanceUI";
+import { PlansAndGuide } from "./PlansAndGuide";
 import { Divider } from "./Ornaments";
 import type { Companion } from "./useCompanion";
 import { FOCUS, GLASS, PRESS, collapsible, materialize } from "./ui";
@@ -54,6 +55,9 @@ export default function ChatPanel({
 }) {
   const { messages, busy, error, notice, profile, brief } = companion;
   const [draft, setDraft] = useState("");
+  const [guide, setGuide] = useState(() => {
+    try { return !localStorage.getItem("orbit-guide-dismissed"); } catch { return true; }
+  });
   const [showLearned, setShowLearned] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   // messages already in the log when the app opened were read before; new ones type out
@@ -145,6 +149,16 @@ export default function ChatPanel({
       </div>
 
       {/* what has been learned: visible, and removable */}
+      <div className="px-4 pb-1 text-white/80">
+        <PlansAndGuide plans={profile.adjustments} remove={companion.forgetPlan} />
+        {guide && <div className="mt-2 flex items-start gap-3 rounded-xl bg-white/5 p-2 text-xs">
+          <p className="min-w-0">Zoom into a sun, move the timeline, or ask Pluto to preview a change.</p>
+          <button type="button" className="shrink-0 underline" onClick={() => {
+            try { localStorage.setItem("orbit-guide-dismissed","1"); } catch {}
+            setGuide(false);
+          }}>Got it</button>
+        </div>}
+      </div>
       <div className={collapsible(showLearned)} inert={!showLearned}>
         <div className="min-h-0 overflow-hidden">
           <div className="max-h-56 overflow-y-auto border-y border-white/10 px-5 py-3 text-[0.95rem] [scrollbar-width:thin]">

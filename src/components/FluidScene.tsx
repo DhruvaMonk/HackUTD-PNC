@@ -41,7 +41,7 @@ import { SurfaceSkin } from "@/lib/surface-skin";
 import { Flourish, Orb, PageFrame } from "./Ornaments";
 import { buildFinanceScene, type FinanceScene } from "@/lib/finance/graph-data";
 import { DEFAULT_PRIORITY, INFLATION, formatUSD, orbitOrder } from "@/lib/finance/scene-bridge";
-import { PERSONAS, type CategoryKey, type PersonaId } from "@/lib/finance/synth";
+import type { CategoryKey, PersonaId } from "@/lib/finance/synth";
 import { Playback } from "@/lib/finance/playback";
 import { Scrub } from "@/lib/finance/scrub";
 import { gridToWorldSurface } from "@/lib/units";
@@ -58,17 +58,14 @@ import { PhysicsEffects } from "./PhysicsEffects";
 import { inTodaysDollars } from "@/lib/purchasing-power";
 import { DirectorMove, DirectorSequence, type DirectorTopic } from "@/lib/director";
 import { DirectorPlayer, type SceneStep } from "./DirectorPlayer";
-import { PlansAndGuide } from "./PlansAndGuide";
 import { HoldingMoons } from "./HoldingMoons";
 import { SampleFeed } from "./SampleFeed";
 import { replaySampleFeed } from "@/lib/sample-feed";
-import { ManualUniverse } from "./ManualUniverse";
-import { manualProjection } from "@/lib/manual-projection";
 import { SampleImport } from "./SampleImport";
 import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
 import { Overview } from "./Overview";
-import { AgentStatus, ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
+import { ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
 import { runLength, type Scenario } from "@/lib/finance/scenario";
 import { setVolume as setAudioVolume, setWhoosh, sfxSwitch, sfxUnwarp, sfxWarp, startAmbient } from "@/lib/sfx";
 import SurfacePanel from "./SurfacePanel";
@@ -1542,8 +1539,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
 
   // ---- the user's finances: read, forecast, and turned into graphs and planets ----
   const [feedStep, setFeedStep] = useState<number|null>(null);
-  const [manual, setManual] = useState<Partial<Record<CategoryKey,number>> | null>(null);
-  const [persona, setPersona] = useState<PersonaId>("tristan"); // demo dataset toggle
+  const persona = "tristan" as const;
   // Pluto's two ways of acting on the scene. They need the projection that Pluto's own
   // plans feed into, so they reach it through refs that are filled in below.
   const directRef = useRef<(topic: DirectorTopic) => boolean>(()=>false);
@@ -1571,8 +1567,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   // what the user has told Pluto (their plans) is part of the forecast
   const projection = useProjection(companion.profile.adjustments, persona);
   const realData = useMemo(() => projection.data ?
-    manual ? manualProjection(projection.data,manual) : ledger[persona].reduce(experiment,projection.data) : null,
-    [projection.data, persona, ledger, manual]);
+    ledger[persona].reduce(experiment,projection.data) : null,
+    [projection.data, ledger]);
   useEffect(() => { monthsRef.current = realData?.futureMonths ?? []; }, [realData]);
   const previousPlans = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -1672,21 +1668,6 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     if (t === "track") rewind.set(0);
     setPanelOpen(false);
     setTool(t);
-  };
-  const switchPersona = (id: PersonaId) => {
-    if (id === persona && !manual) return;
-    setManual(null);
-    setFeedStep(null);
-    stopFlight();
-    rewind.set(0);
-    if (scenario || crash) {
-      scrub.set(savedScrub.current);
-      setScenario(null); // a scenario or crash belongs to the old dataset; drop it
-      setCrash(null);
-    }
-    setTool(null);
-    setTrial(null); setFocus(-1);
-    setPersona(id);
   };
   // Escape also leaves the hypothetical
   useEffect(() => {
@@ -1879,7 +1860,6 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
   const [chatOpen, setChatOpen] = useState(false);
   useEffect(() => {
     previewRef.current = move => {
-      if (manual) return "Transfers are available in the synthetic profiles.";
       if (!realData || projection.loading || projection.error) return "The accounts are still loading. Try again.";
       const issue = problem(realData, move);
       if (issue) return issue;
@@ -1968,7 +1948,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             track={track}
             rewind={rewind}
           />
-          {!manual && panelOpen && !inGraph && selected?.data && <HoldingMoons fluid={selected} scrub={scrub} conductor={conductor} />}
+          {panelOpen && !inGraph && selected?.data && <HoldingMoons fluid={selected} scrub={scrub} conductor={conductor} />}
           <PhysicsEffects fluids={fluids} scrub={scrub} conductor={conductor} haze={haze} crash={!!crash} />
           <PlanetCores scrub={scrub} past={!!track} fluids={fluids} conductor={conductor} />
           {track && <GuessRings fluids={fluids} track={track} rewind={rewind} conductor={conductor} />}
@@ -1977,7 +1957,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
           )}
           {(incoming || crash) && <Meteor key={incoming ? "in" : "hit"} landed={!incoming} fluids={fluids} target="checking" conductor={conductor} />}
           <PanelShift open={!inGraph && (tool !== null || panelOpen)} />
-          <LabelTracker path={path} fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
+          <LabelTracker sidePanel={!!tool || panelOpen || chatOpen} path={path} fluids={fluids} tags={tags} conductor={conductor} scrub={scrub} track={track} rewind={rewind} />
           <Tank conductor={conductor} scene={scene} />
           <SolarSystem conductor={conductor} />
           <GalaxyLinks path={path} fluids={fluids} conductor={conductor} trial={trial?.destination ?? null} labels={systemLabels} />
@@ -2046,20 +2026,6 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       />
 
       <PageFrame />
-      {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && (
-        <details className="absolute bottom-16 left-5 z-10 w-fit max-sm:bottom-3 max-sm:left-16 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80">
-          <summary className="cursor-pointer">Built-in answers</summary>
-          <div className="mt-2 grid gap-1 text-left">
-            <button className="text-left hover:underline" onClick={()=>directRef.current("income-loss")}>Losing income</button>
-            <button className="text-left hover:underline" onClick={()=>directRef.current("inflation")}>Inflation and savings</button>
-            <button className="text-left hover:underline" onClick={()=>directRef.current("watch")}>What changed most?</button>
-          </div>
-        </details>
-      )}
-      {!inGraph && !manual && !steps && !overlay && !trial && !tool && !panelOpen && !chatOpen && feedStep===null && (
-        <button className="absolute bottom-24 left-5 z-10 rounded-xl bg-slate-950/90 px-2 py-1 text-xs text-white/80 hover:underline max-sm:bottom-[11.6rem] max-sm:left-1/2 max-sm:-translate-x-1/2"
-          onClick={()=>{setFocus(-1);setRealView(false);scrub.set(0);setFeedStep(0);}}>Replay account updates</button>
-      )}
       {feedStep!==null && !inGraph && <SampleFeed step={feedStep}
         next={()=>setFeedStep(feedStep+1)} close={()=>{setFeedStep(null);setPanelOpen(false);setFocus(-1);scrub.set(0);}} />}
       {steps && <DirectorPlayer steps={steps} onStop={endDirector} onMove={move => {
@@ -2083,7 +2049,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <GalaxyNav labels={systemLabels} focus={focus} onFocus={setFocus}
           hidden={feedStep!==null || !!steps || !!tool || panelOpen || chatOpen || !!overlay || !!trial} />
       )}
-      {!manual && !inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
+      {!inGraph && !trial && !tool && !chatOpen && !panelOpen && !overlay && ledger[persona].length > 0 && (
         <div role="status" className="absolute left-1/2 top-[9rem] z-10 -translate-x-1/2 rounded-full bg-slate-950/90 px-4 py-2 text-sm text-emerald-200">
           Transfer · Checking → {accounts[ledger[persona].at(-1)!.destination]} {formatUSD(ledger[persona].at(-1)!.amount)}
           <button className="ml-3 underline" onClick={() => setLedger(l => ({...l, [persona]:l[persona].slice(0,-1)}))}>Undo</button>
@@ -2098,7 +2064,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         scrub={scrub} close={() => { setTrial(null); scrub.set(0); }} />}
       {feedStep===null && realData && activeData && !steps && !trial && (focus < 0 || !!tool) && !inGraph && !panelOpen && !chatOpen && !incoming &&
         (!tool || tool === "health" || tool === "change") && (!overlay || tool === "change") && (
-        <Overview localOnly={!!manual} base={realData} view={activeData} page={tool}
+        <Overview base={realData} view={activeData} page={tool}
           open={openTool}
           lose={() => { openTool("crash"); launchCrash({ kind: "paycheck", amount: 0, at: 0 }); }}
           preview={(category, amount) => {
@@ -2112,28 +2078,15 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
       )}
       <ViewTabs view={view} onChange={changeView} />
 
-      {/* which made-up person this is, always labelled as made up */}
+      {/* Synthetic records stay labeled without a profile switcher. */}
       <div className="rise absolute left-1/2 top-0.5 z-10 flex -translate-x-1/2 select-none items-center gap-2 whitespace-nowrap font-sans max-sm:w-full max-sm:flex-wrap max-sm:justify-center max-sm:gap-x-2 max-sm:gap-y-0 text-[0.7rem] text-white/60">
-        {(["tristan", "yuva"] as PersonaId[]).map((id) => (
-          <button
-            key={id}
-            onClick={() => switchPersona(id)}
-            aria-pressed={!manual && persona === id}
-            className={
-              (persona === id ? "font-semibold text-white" : "text-white/60 hover:text-white") + " " + FOCUS
-            }
-          >
-            {PERSONAS[id].label}
-          </button>
-        ))}
-        {projection.data && <ManualUniverse source={projection.data} values={manual}
-          onExit={() => {setManual(null);exitScenario();setTool(null);scrub.set(0);}}
-          onSave={values => {setManual(values); setChatOpen(false); setView("solar"); setTool(null); setTrial(null);
-            exitScenario(); setFocus(-1); setPanelOpen(false); scrub.set(0);}} />}
-        {!manual && realData && <SampleImport key={persona} projection={realData} onOpenGalaxy={() => {
+        {realData && <SampleImport key={persona} projection={realData} onReplay={()=>{
+          exitScenario(); stopFlight(); setTool(null); setTrial(null); setChatOpen(false); setPanelOpen(false);
+          setFocus(-1); setRealView(false); setView("solar"); scrub.set(0); setFeedStep(0);
+        }} onOpenGalaxy={() => {
           exitScenario(); setTrial(null); setFocus(-1); setPanelOpen(false); setTool(null); setView("solar"); scrub.set(0);
         }} />}
-        {manual ? <span>Local amounts</span> : <span className="group relative inline-flex items-center gap-1 text-white/75">
+        <span className="group relative inline-flex items-center gap-1 text-white/75">
           Synthetic data
           <button type="button" aria-label="About synthetic data" aria-describedby="synthetic-data-info"
             className="rounded-full px-1 text-white/80 focus-visible:outline focus-visible:outline-cyan-200">ⓘ</button>
@@ -2141,7 +2094,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             className="invisible absolute right-0 top-full z-50 mt-1 w-64 whitespace-normal rounded-xl border border-white/20 bg-slate-950 p-3 text-left text-white shadow-xl group-hover:visible group-focus-within:visible">
             Orbit generates 36 months of synthetic records using trend, seasonality and noise. No real bank records are used.
           </span>
-        </span>}
+        </span>
       </div>
 
       <SettingsMenu
@@ -2159,7 +2112,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         onReset={() => fluids.forEach((f) => f.sim.reset())}
       />
 
-      <FluidDock
+      {(!tool && !panelOpen && !chatOpen && !steps) && <FluidDock
         fluids={fluids}
         selectedId={selectedId}
         panelOpen={panelOpen}
@@ -2167,10 +2120,10 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         maxFluids={MAX_FLUIDS}
         onSelect={selectFluid}
         onAdd={addFluid}
-      />
+      />}
       {selected.data && scene ? (
         <CategoryPanel
-          showHoldings={!manual && !inGraph}
+          showHoldings={!inGraph}
           hypothetical={!!overlay}
           undo={companion.forgetPlan}
           open={panelOpen}
@@ -2197,7 +2150,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <Scrubber
           scrub={scrub}
           scene={scene}
-          show={!inGraph && !track && tool !== "change"}
+          show={!inGraph && !chatOpen && !track && tool !== "change"}
           scrubMax={trial ? 12 : crash ? Math.max(DEFAULT_SCRUB_MONTHS, overlay?.run ?? 0) : overlay ? overlay.run : DEFAULT_SCRUB_MONTHS}
         />
       )}
@@ -2210,10 +2163,8 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             (!inGraph && (tool || panelOpen) ? "left-1/2 min-[901px]:left-[calc(50%-205px)]" : "left-1/2")
           }
         >
-          {webgl && !inGraph && focus < 0 && !trial && !panelOpen && !chatOpen && !tool && !overlay &&
-            <span className="text-xs tracking-wide text-white/65">Zoom into a sun · Drag Checking to another account to preview a move</span>}
-          <InsightLine projection={realData} scrub={scrub} show={feedStep===null && !inGraph && !track && !overlay && !incoming && !trial && focus < 0} />
-          <ToolButtons tool={tool} show={feedStep===null && !inGraph && !trial} hasTrack={!!realData.track} onOpen={openTool} />
+          <InsightLine projection={realData} scrub={scrub} show={feedStep===null && !inGraph && !chatOpen && !track && !overlay && !incoming && !trial && focus < 0} />
+          <ToolButtons tool={tool} show={feedStep===null && !inGraph && !chatOpen && !trial} hasTrack={!!realData.track} onOpen={openTool} />
         </div>
       )}
       {realData?.track && (
@@ -2241,7 +2192,6 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         </aside>}
       </>}
       {realView && <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/90 px-3 text-xs text-cyan-200">Today’s dollars · 3% example</div>}
-      {!inGraph && !manual && <PlansAndGuide plans={companion.profile.adjustments} remove={companion.forgetPlan} />}
       <PrivacyDialog onVault={() => { changeView("solar"); openTool("vault"); }} />
       <VaultPanel open={!inGraph && tool === "vault"} totals={totals} onClose={() => setTool(null)} />
       {realData && scene && (
@@ -2262,7 +2212,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         <ControlCenter key={trial?.destination ?? "normal"}
           scrub={scrub}
           scene={scene}
-          show={!inGraph && !trial}
+          show={!inGraph && !chatOpen && !trial}
           priority={priority}
           colors={planetColors}
           onMove={movePriority}
@@ -2270,12 +2220,11 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
         />
       )}
       <div className="absolute bottom-5 left-5 flex items-center gap-2">
-        {!manual && <ChatButton
+        <ChatButton
           open={chatOpen}
           invite={companion.messages.length === 0}
           onClick={toggleChat}
-        />}
-        <div className="max-[1100px]:absolute max-[1100px]:bottom-16 max-sm:hidden">{manual ? <span className="text-xs text-white/75">Local starting estimates</span> : <AgentStatus state={projection} />}</div>
+        />
       </div>
       <ChatPanel
         open={chatOpen}

@@ -17,6 +17,7 @@ import { screen } from "../nemotron/guard";
 import { verifyObservations, userTextsOf } from "../chat/profile";
 import type { ChatBrief, ChatMessage, FinanceFact, Observation, Profile } from "../chat/types";
 import { profileForPrompt } from "../chat/profile";
+import { openingMessages } from "../chat/relay";
 import { unavailableReply } from "../chat/unavailable-reply";
 import { ChatTurn } from "./chat-schemas";
 
@@ -77,6 +78,7 @@ export type ChatResult = {
 
 export async function chat(input: {
   mode: "greet" | "reply";
+  isFirstTimeUser?: boolean;
   brief: ChatBrief | null;
   /** The finance facts the overseer allowed. These are the only numbers Pluto may use. */
   facts: FinanceFact[];
@@ -86,7 +88,9 @@ export async function chat(input: {
   const task =
     input.mode === "greet"
       ? "This is the very start. Greet them briefly and warmly in your own words, then ask one easy, open question about THEM as a person (what a typical week looks like, or what they are hoping their money can do for them), not for a number. Do not list what you can do."
-      : "Reply to the user's last message.";
+      : input.isFirstTimeUser
+        ? "Respond to the last message, then ask one calm question about their habits, what feels comfortable, or their goals. Ask about preferences they can describe. Do not infer or score their personality."
+        : "Answer the last question or life update directly first. Use two to four concise sentences. Ask one light follow-up only if it helps.";
 
   const base =
     `BRIEF FROM THE OVERSEER:\n${briefText(input.brief)}\n\n` +
@@ -110,7 +114,9 @@ export async function chat(input: {
   let safety: ChatResult["safety"] = "ok";
 
   const unavailable = (): ChatResult => ({
-    reply: unavailableReply(input.messages.at(-1)?.content ?? "", input.mode === "greet"),
+    reply: input.mode === "greet"
+      ? openingMessages(!!input.isFirstTimeUser).map(message=>message.content).join("\n\n")
+      : unavailableReply(input.messages.at(-1)?.content ?? ""),
     observations: [],
     askedAbout: "",
     safety: "fallback",

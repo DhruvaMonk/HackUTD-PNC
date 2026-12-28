@@ -65,6 +65,14 @@ function prompt(userMsg: string, agentMsg: string) {
  * Screen one recommendation. Fails CLOSED: if the classifier can't be reached, or its
  * answer can't be read, the text counts as unsafe and the caller shows a safe stand-in.
  */
+export function parseResponseVerdict(value: unknown): "safe" | "unsafe" | undefined {
+  if (typeof value !== "object" || !value || !("Response Safety" in value)) return;
+  const response = value["Response Safety"];
+  if (typeof response !== "string") return;
+  const verdict = response.trim().toLowerCase();
+  if (verdict === "safe" || verdict === "unsafe") return verdict;
+}
+
 export async function screen(userMsg: string, agentMsg: string): Promise<GuardResult> {
   const body: ChatCompletionCreateParamsNonStreaming = {
     model: MODELS.guard,
@@ -82,7 +90,7 @@ export async function screen(userMsg: string, agentMsg: string): Promise<GuardRe
       "Response Safety"?: string;
       "Safety Categories"?: string;
     };
-    const verdict = parsed["Response Safety"]?.trim().toLowerCase();
+    const verdict = parseResponseVerdict(parsed);
     if (verdict !== "safe" && verdict !== "unsafe") throw new Error("no readable verdict");
     // The classifier answers with its own built-in S1-S23 taxonomy as well as
     // ours, so a blocked finance recommendation comes back tagged with things

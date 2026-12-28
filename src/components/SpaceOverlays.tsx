@@ -248,6 +248,7 @@ export function PanelShift({ open }: { open: boolean }) {
 
 /** Moves the HTML name tags to where their planets are. The tags themselves are plain DOM. */
 export function LabelTracker({
+  sidePanel,
   path,
   fluids,
   tags,
@@ -257,6 +258,7 @@ export function LabelTracker({
   rewind,
 }: {
   fluids: FluidEntry[];
+  sidePanel: boolean;
   path: DragPath;
   tags: RefObject<(HTMLDivElement | null)[]>;
   conductor: ViewTransition;
@@ -311,14 +313,16 @@ export function LabelTracker({
       const half = t.width / 2;
       const old = visibility.current.get(t.el) ?? 0;
       const gap = old > 0.5 ? 1 : 6;
-      const blocked = t.x < half || t.x > size.width - half || t.y > size.height - 224 ||
+      const panelEdge = sidePanel ? size.width - Math.min(size.width*.95, 365) : size.width;
+      const clipped = t.x < half || t.x + half > panelEdge || t.y < 156 || t.y > size.height - 224;
+      const blocked = clipped ||
         visible.some(o => Math.abs(o.x - t.x) < half + o.width/2 + gap && Math.abs(o.y - t.y) < TAG_HEIGHT + gap) ||
         bodies.some((b, i) => i !== t.index &&
           Math.hypot(Math.max(0, Math.abs(b.x - t.x) - half),
             Math.max(0, Math.abs(b.y - mid) - TAG_HEIGHT/2)) < b.r + gap);
       if (!blocked) visible.push(t);
       const key = t.key;
-      const target = path.active ? (key && ["card","savings","retirement","checking"].includes(key) ? 1 : .1)
+      const target = clipped ? 0 : path.active ? (key && ["card","savings","retirement","checking"].includes(key) ? 1 : .1)
         : blocked ? 0 : 1;
       const opacity = old + (target - old) * (1 - Math.exp(-delta * 12));
       visibility.current.set(t.el, opacity);

@@ -11,6 +11,7 @@ const clean = (e: unknown) =>
 
 const Body = z.object({
   mode: z.enum(["greet", "reply"]),
+  isFirstTimeUser: z.boolean().default(false),
   messages: MessagesSchema,
   profile: StoredProfile,
   brief: StoredBrief.nullable(),
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return Response.json({ error: "invalid request" }, { status: 400, headers: NO_STORE });
   }
-  const { mode, messages, profile, brief, persona } = parsed.data;
+  const { mode, messages, profile, brief, persona, isFirstTimeUser } = parsed.data;
   if (mode === "reply" && messages.at(-1)?.role !== "user") {
     return Response.json({ error: "nothing to reply to" }, { status: 400, headers: NO_STORE });
   }
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     const all = buildFacts(projection);
     // only the facts the overseer allowed; with no brief yet, a couple of the basics
     const facts = brief ? all.filter((f) => brief.mentionFactIds.includes(f.id)) : all.slice(0, 2);
-    const r = await chat({ mode, brief, facts, profile, messages });
+    const r = await chat({ mode, brief, facts, profile, messages, isFirstTimeUser });
     return Response.json(
       { reply: r.reply, observations: r.observations, askedAbout: r.askedAbout, safety: r.safety, safetyReason: r.safetyReason },
       { headers: NO_STORE },

@@ -4,9 +4,10 @@ import { useId, useRef, useState } from "react";
 import type { Projection } from "@/lib/finance/projection";
 import { makeKeys, store, unlock } from "@/lib/vault";
 
-export function SampleImport({ projection, onOpenGalaxy }: {
+export function SampleImport({ projection, onOpenGalaxy, onReplay }: {
   projection: Projection;
   onOpenGalaxy: () => void;
+  onReplay: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -41,6 +42,8 @@ export function SampleImport({ projection, onOpenGalaxy }: {
       <p className="my-3 text-white/75">Start with an empty import. Each synthetic record is encrypted and checked in this browser, then discarded. There is no bank sign-in or file upload.</p>
       <p aria-live="polite">{imported.length} of {accounts.length} records imported</p>
       <ul className="my-3 grid grid-cols-2 gap-1 text-white/75">{imported.map(label => <li key={label}>✓ {label}</li>)}</ul>
+      <button disabled={busy} className="mb-3 underline" type="button"
+        onClick={() => { dialog.current?.close(); onReplay(); }}>Replay sample account updates</button>
       {error && <p role="alert" className="pb-2 text-rose-200">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button disabled={busy} onClick={() => dialog.current?.close()} className="rounded-full border border-white/20 px-3 py-2">Cancel</button>

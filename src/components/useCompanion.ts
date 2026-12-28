@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioIntent } from "@/lib/agents/schemas";
-import { DirectorTopic, sceneQuestion } from "@/lib/director";
+import { StoredProfile } from "@/lib/agents/chat-schemas";
+import { explicitSoftFacts, onboardingComplete, openingMessages, preferenceReply, reconcileTurn, RelayPatch } from "@/lib/chat/relay";
+import { DirectorTopic } from "@/lib/director";
 import { routeMove, type Move } from "@/lib/galaxy";
 import { explicitUpdate } from "@/lib/chat/explicit";
 import { emptyProfile, mergeProfile } from "@/lib/chat/profile";
@@ -18,12 +20,13 @@ import type {
 } from "@/lib/chat/types";
 
 const STORAGE_KEY = "finance-companion-v1";
-/** A brief older than this is refreshed when the chat is opened. */
-const BRIEF_MAX_AGE_MS = 10 * 60_000;
 
-type Stored = { profile: Profile; messages: ChatMessage[]; brief: ChatBrief | null };
+type Stored = {
+  profile: Profile; messages: ChatMessage[]; brief: ChatBrief | null;
+  onboardingTurns: number; hasCompletedOnboarding: boolean;
+};
 
-const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null });
+const blank = (): Stored => ({ profile: emptyProfile(), messages: [], brief: null, onboardingTurns:0, hasCompletedOnboarding:false });
 
 /** What Pluto knows lives in this browser only (the server keeps nothing). */
 function load(): Stored {
@@ -32,7 +35,11 @@ function load(): Stored {
     if (!raw) return blank();
     const s = JSON.parse(raw) as Partial<Stored>;
     if (!s.profile || !Array.isArray(s.profile.facts) || !Array.isArray(s.profile.adjustments)) return blank();
+    const acceptedTurns = Array.isArray(s.messages) ? s.messages.filter(m=>m.role==="user").length : 0;
+    const turns = Number.isInteger(s.onboardingTurns) ? Math.max(0, Math.min(4,s.onboardingTurns!)) : Math.min(4,acceptedTurns);
     return {
+      onboardingTurns: turns,
+      hasCompletedOnboarding: onboardingComplete(s.hasCompletedOnboarding === true,turns,s.profile),
       profile: { ...emptyProfile(), ...s.profile },
       messages: Array.isArray(s.messages) ? s.messages : [],
       brief: s.brief ?? null,
@@ -123,6 +130,7 @@ export function useCompanion(actions: SceneActions): Companion {
   // the latest state for async work, which would otherwise see a stale copy
   const latest = useRef(state);
   const opening = useRef(false);
+  const greeted = useRef(false);
   const sending = useRef(false);
   const chain = useRef<Promise<void>>(Promise.resolve());
   // the scene's current persona and handlers, for async work that outlives a render
@@ -147,6 +155,7 @@ export function useCompanion(actions: SceneActions): Companion {
           const r = await post<{
             profile: Profile;
             brief: ChatBrief;
+            relay: unknown;
             added: ForecastAdjustment[];
             rejected: { note: string; reason: string }[];
           }>("/api/overseer", {
@@ -158,7 +167,17 @@ export function useCompanion(actions: SceneActions): Companion {
             persona: scene.current.persona,
           });
           if (latest.current.profile !== s.profile) return;
-          commit({ ...latest.current, profile: r.profile, brief: r.brief });
+          const next = latest.current;
+          const received = RelayPatch.safeParse(r.relay);
+          const profile = StoredProfile.safeParse(r.profile);
+          if (!profile.success) { setError("I couldn't verify the account change."); return; }
+          const verified = reconcileTurn(s.profile,profile.data,s.messages.filter(m=>m.role==="user").at(-1)?.content ?? "");
+          if (!received.success || JSON.stringify(received.data.stateMutations)!==JSON.stringify(verified.stateMutations)) {
+            setError("I couldn't verify the account change.");
+            return;
+          }
+          commit({ ...next, profile: profile.data, brief: r.brief,
+            hasCompletedOnboarding:onboardingComplete(next.hasCompletedOnboarding,next.onboardingTurns,profile.data) });
           if (r.added.length) setNotice(`Added to your forecast: ${r.added.map((a) => a.note).join("; ")}`);
           else if (r.rejected.length)
             setNotice(`I didn’t apply “${r.rejected[0].note}” (${r.rejected[0].reason}).`);
@@ -173,45 +192,21 @@ export function useCompanion(actions: SceneActions): Companion {
   );
 
   const open = useCallback(async () => {
-    if (opening.current) return;
+    if (opening.current || sending.current || (greeted.current && latest.current.messages.length)) return;
     opening.current = true;
+    greeted.current = true;
+    setBusy("thinking");
     setError(null);
+    const lines = openingMessages(!latest.current.hasCompletedOnboarding && latest.current.onboardingTurns === 0);
     try {
-      let s = latest.current;
-      const stale = !s.brief || Date.now() - Date.parse(s.brief.createdAt) > BRIEF_MAX_AGE_MS;
-      if (stale || s.messages.length === 0) {
-        setBusy("thinking");
-        const { brief } = await post<{ brief: ChatBrief }>("/api/overseer", {
-          action: "brief",
-          profile: s.profile,
-          messages: s.messages.slice(-12),
-          persona: scene.current.persona,
-        });
-        s = { ...latest.current, brief };
-        commit(s);
+      for (const line of lines) {
+        const current = latest.current;
+        commit({...current,messages:[...current.messages,line]});
+        if (lines.length > 1 && line === lines[0]) await new Promise(resolve=>setTimeout(resolve,650));
       }
-      if (latest.current.messages.length === 0) {
-        setBusy("thinking");
-        const r = await post<{ reply: string; askedAbout: string }>("/api/chat", {
-          mode: "greet",
-          messages: [],
-          profile: s.profile,
-          brief: s.brief,
-          persona: scene.current.persona,
-        });
-        const cur = latest.current;
-        commit({
-          ...cur,
-          // never replace a conversation that has already started while the hello was loading
-          messages: cur.messages.length ? cur.messages : [{ role: "assistant", content: r.reply }],
-          profile: mergeProfile(cur.profile, { asked: r.askedAbout || undefined }),
-        });
-      }
-    } catch (e) {
-      setNotice("AI chat is unavailable. You can still explore the galaxy.");
     } finally {
-      setBusy("idle");
       opening.current = false;
+      setBusy("idle");
     }
   }, [commit]);
 
@@ -219,15 +214,24 @@ export function useCompanion(actions: SceneActions): Companion {
     async (text: string) => {
       // before anything else: private details never reach storage, our server or NVIDIA
       const { text: t, removed } = redact(text.trim());
-      if (!t || sending.current) return;
+      if (!t || sending.current || opening.current) return;
       sending.current = true;
       setError(null);
       setNotice(redactionNotice(removed));
       try {
-        commit({ ...latest.current, messages: [...latest.current.messages, { role: "user", content: t }] });
+        const previous = latest.current;
+        const firstTime = !previous.hasCompletedOnboarding;
+        const facts = explicitSoftFacts(t);
+        const profile = facts.length ? mergeProfile(previous.profile,{newFacts:facts}) : previous.profile;
+        const turns = Math.min(4,previous.onboardingTurns+1);
+        const turn = reconcileTurn(previous.profile,profile,t);
+        commit({...previous, profile, onboardingTurns:turns,
+          hasCompletedOnboarding:onboardingComplete(previous.hasCompletedOnboarding,turns,profile),
+          messages:[...previous.messages,{role:"user",content:t}]});
         setBusy("thinking");
 
-        let topic = sceneQuestion(t);
+        let topic = turn.agentRelay.director;
+        if (!topic && turn.agentRelay.forecaster.incomeStressWeight===2 && /\bshow me\b.*\b(?:risk|stress|cash buffer)\b/i.test(t)) topic = "income-loss";
         if (!topic && /^show me\b/i.test(t)) {
           try {
             const r = await post<{ topic: unknown }>("/api/director", {question:t.slice(0,500)});
@@ -238,6 +242,14 @@ export function useCompanion(actions: SceneActions): Companion {
         if (topic && scene.current.direct(topic)) {
           const cur = latest.current;
           commit({...cur, messages:[...cur.messages,{role:"assistant",content:"I’ll show you in the galaxy."}]});
+          setBusy("idle");
+          return;
+        }
+        if (facts.length && !/\d/.test(t)) {
+          const current = latest.current;
+          commit({...current,messages:[...current.messages,{
+            role:"assistant",content:preferenceReply(current.profile,firstTime && !current.hasCompletedOnboarding),
+          }]});
           setBusy("idle");
           return;
         }
@@ -274,6 +286,7 @@ export function useCompanion(actions: SceneActions): Companion {
         const s = latest.current;
         const r = await post<{ reply: string; observations: Observation[]; askedAbout: string }>("/api/chat", {
           mode: "reply",
+          isFirstTimeUser: firstTime,
           messages: s.messages.slice(-20),
           profile: s.profile,
           brief: s.brief,
