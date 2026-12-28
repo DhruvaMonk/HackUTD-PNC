@@ -54,6 +54,7 @@ import FlatPlanets, { hasWebGL } from "./FlatPlanets";
 import { FocusRing, GuessRings, LabelTracker, METEOR_MS, Meteor, PanelShift, PlanetCores } from "./SpaceOverlays";
 import TrackRecordPanel from "./TrackRecordPanel";
 import VaultPanel from "./VaultPanel";
+import { SampleImport } from "./SampleImport";
 import { PrivacyDialog } from "./PrivacyDialog";
 import ChatPanel, { ChatButton } from "./ChatPanel";
 import { Overview } from "./Overview";
@@ -2024,6 +2025,9 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
             {PERSONAS[id].label}
           </button>
         ))}
+        {realData && <SampleImport key={persona} projection={realData} onOpenGalaxy={() => {
+          exitScenario(); setTrial(null); setFocus(-1); setPanelOpen(false); setTool(null); setView("solar"); scrub.set(0);
+        }} />}
         <span className="group relative inline-flex items-center gap-1 text-white/75">
           Synthetic data
           <button type="button" aria-label="About synthetic data" aria-describedby="synthetic-data-info"
