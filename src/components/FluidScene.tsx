@@ -67,7 +67,7 @@ import ChatPanel, { ChatButton } from "./ChatPanel";
 import { Overview } from "./Overview";
 import { ControlCenter, InsightLine, ScenarioBanner, Scrubber, ToolButtons, type Tool } from "./FinanceUI";
 import { runLength, type Scenario } from "@/lib/finance/scenario";
-import { setVolume as setAudioVolume, setWhoosh, sfxSwitch, sfxUnwarp, sfxWarp, startAmbient } from "@/lib/sfx";
+import { DEFAULT_SOUND_VOLUME, setVolume as setAudioVolume, setWhoosh, sfxSwitch, sfxUnwarp, sfxWarp, startAmbient } from "@/lib/sfx";
 import SurfacePanel from "./SurfacePanel";
 import { useCompanion } from "./useCompanion";
 import { useOverlay } from "./useOverlay";
@@ -1529,7 +1529,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
     setView(v);
   };
   const [declutter, setDeclutter] = useState(false); // hide sandbox chrome for a clean view
-  const [volume, setVolume] = useState(0.35); // master audio volume (Settings)
+  const [volume, setVolume] = useState(DEFAULT_SOUND_VOLUME);
   const [selectedId, setSelectedId] = useState(fluids[0].id);
   const [panelOpen, setPanelOpen] = useState(false); // the sidebar opens from the legend
   const overlap = useMemo(() => new OverlapField(), []);

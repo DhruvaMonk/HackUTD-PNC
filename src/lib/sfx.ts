@@ -11,7 +11,8 @@
  */
 
 let ctx: AudioContext | null = null;
-let volume = 0.35; // 0..1 master volume
+export const DEFAULT_SOUND_VOLUME = 0.05;
+let volume = DEFAULT_SOUND_VOLUME; // 0..1 master volume
 let ambientGain: GainNode | null = null;
 let ambientStarted = false;
 

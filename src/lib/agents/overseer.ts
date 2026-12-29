@@ -14,6 +14,7 @@
  */
 
 import { callTier, type CallRecord } from "../nemotron/client";
+import OpenAI from "openai";
 import {
   mergeProfile,
   profileForPrompt,
@@ -149,9 +150,8 @@ export async function integrate(input: {
   const hasNumbers = observations.some((o) => /\d/.test(o.evidence));
   const schema = makeIntegrateSchema(input.futureMonths);
 
-  const { data, record } = await callTier({
+  const request = {
     label: "overseer:integrate",
-    tier: hasNumbers ? "deep" : "fast",
     system: INTEGRATE_SYSTEM,
     schema,
     temperature: 0.2,
@@ -162,6 +162,10 @@ export async function integrate(input: {
       `FINANCE FACTS (computed):\n${factsText(input.facts)}\n\n` +
       `RECENT USER MESSAGES, verbatim, for quoting:\n${userTexts.slice(-6).map((t) => `"${t}"`).join("\n") || "(none)"}\n\n` +
       `Topic Pluto just asked about: ${input.askedAbout || "(none)"}`,
+  };
+  const { data, record } = await callTier({ ...request, tier: hasNumbers ? "deep" : "fast" }).catch(error => {
+    if (!hasNumbers || !(error instanceof OpenAI.NotFoundError)) throw error;
+    return callTier({ ...request, tier: "fast" });
   });
 
   const added: ForecastAdjustment[] = [];

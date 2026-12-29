@@ -17,12 +17,16 @@ async function main() {
   assert.equal(parseModelJson('<think>private</think>'),undefined);
   assert.equal(onboardingReadiness("im ready",false),"ready");
   process.env.NVIDIA_API_KEY = "offline-test-fixture";
-  let unavailable=false, rejected=false, structured=false;
+  let primaryStatus=200, rejected=false, structured=false, backupVerdict="safe", backupCalls=0;
   const previousFetch=globalThis.fetch;
   globalThis.fetch=async (_url,options) => {
     const body=JSON.parse(String(options?.body));
     const guard=String(body.model).includes("safety-guard");
-    if (guard && unavailable) return Response.json({error:"not found"},{status:404});
+    if (guard && primaryStatus !== 200) return Response.json({error:"checker unavailable"},{status:primaryStatus});
+    if (String(body.model).includes("nano-omni")) {
+      backupCalls++;
+      return Response.json({choices:[{message:{content:JSON.stringify({"Response Safety":backupVerdict})}}]});
+    }
     if (!guard) structured ||= body.response_format?.type === "json_object";
     return Response.json({choices:[{message:{content:guard
       ? JSON.stringify({"Response Safety":rejected?"unsafe":"safe"}) : reply}}]});
@@ -34,19 +38,31 @@ async function main() {
     assert.deepEqual(good.observations,[]);
     assert.equal(good.askedAbout,"");
     assert(structured);
-    unavailable=true;
+    primaryStatus=404;
+    const recovered=await chat(input);
+    assert.equal(recovered.reply,reply);
+    assert.equal(recovered.safety,"ok");
+    assert.equal(backupCalls,1);
+    backupVerdict="unsafe";
     const blocked=await chat(input);
     assert.equal(blocked.reply,ONBOARDING_QUESTION);
     assert.equal(blocked.safety,"fallback");
     assert.deepEqual(blocked.observations,[]);
-    unavailable=false;
+    backupVerdict="unclear";
+    assert.equal((await chat(input)).safety,"fallback");
+    const previousBackupCalls=backupCalls;
+    primaryStatus=429;
+    assert.equal((await chat(input)).safety,"fallback");
+    assert.equal(backupCalls,previousBackupCalls);
+    primaryStatus=200;
     rejected=true;
     const rejectedReply=await chat(input);
     assert.equal(rejectedReply.reply,ONBOARDING_QUESTION);
     assert.equal(rejectedReply.safety,"fallback");
+    assert.equal(backupCalls,previousBackupCalls);
   } finally {
     globalThis.fetch=previousFetch;
   }
-  console.log("Plain-text recovery, JSON mode and fail-closed onboarding checks passed.");
+  console.log("Plain-text recovery, backup reply review and fail-closed checks passed.");
 }
 void main().catch(error=>{console.error(error);process.exitCode=1;});
