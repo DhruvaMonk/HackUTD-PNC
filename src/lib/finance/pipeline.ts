@@ -14,9 +14,7 @@ import { buildProjection, heuristicChoice, type Choice, type Projection } from "
 import snapshot from "./projection-snapshot.json";
 import blindSnapshot from "./blind-picks-snapshot.json";
 import { HIDDEN_MONTHS, buildTrackRecord, type BlindPick } from "./track-record";
-import { PERSONAS, makePersona, type CategoryKey, type Persona, type PersonaId } from "./synth";
-
-export const DEFAULT_PERSONA: PersonaId = "tristan";
+import { DEFAULT_PERSONA, makeSampleHistory, type CategoryKey, type Persona, type PersonaId } from "./synth";
 
 // Ten years, so a long "what if" scenario is reachable. The scrubber's default
 // visible range stays at 24 (see DEFAULT_SCRUB_MONTHS), so raising this does not
@@ -37,16 +35,7 @@ export const DEFAULT_SCRUB_MONTHS = 24;
  * the body of this one function and nothing else in the pipeline changes.
  */
 export async function loadHistory(persona: PersonaId = DEFAULT_PERSONA): Promise<Persona> {
-  const now = new Date();
-  const p = PERSONAS[persona];
-  return makePersona({
-    id: p.id,
-    label: p.label,
-    categories: p.categories,
-    nMonths: 36,
-    endYear: now.getFullYear(),
-    endMonth: now.getMonth(),
-  });
+  return makeSampleHistory(persona);
 }
 
 /**

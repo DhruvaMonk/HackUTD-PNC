@@ -117,6 +117,17 @@ export const PERSONAS = {
   yuva: { id: "yuva", label: "Early career", categories: YOUNG_PRO },
 } as const;
 export type PersonaId = keyof typeof PERSONAS;
+export const DEFAULT_PERSONA: PersonaId = "tristan";
+
+export function makeSampleHistory(persona: PersonaId): Persona {
+  const now = new Date();
+  return makePersona({
+    ...PERSONAS[persona],
+    nMonths: 36,
+    endYear: now.getFullYear(),
+    endMonth: now.getMonth(),
+  });
+}
 
 export function makePersona(opts: {
   id: string;

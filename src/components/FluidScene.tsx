@@ -2080,7 +2080,7 @@ export default function FluidScene({ onReady }: { onReady?: () => void }) {
 
       {/* Synthetic records stay labeled without a profile switcher. */}
       <div className="rise absolute left-1/2 top-0.5 z-10 flex -translate-x-1/2 select-none items-center gap-2 whitespace-nowrap font-sans max-sm:w-full max-sm:flex-wrap max-sm:justify-center max-sm:gap-x-2 max-sm:gap-y-0 text-[0.7rem] text-white/60">
-        {realData && <SampleImport key={persona} projection={realData} onReplay={()=>{
+        {realData && <SampleImport key={persona} persona={persona} onReplay={()=>{
           exitScenario(); stopFlight(); setTool(null); setTrial(null); setChatOpen(false); setPanelOpen(false);
           setFocus(-1); setRealView(false); setView("solar"); scrub.set(0); setFeedStep(0);
         }} onOpenGalaxy={() => {
